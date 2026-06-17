@@ -32,8 +32,9 @@ for year in years:
   grid = Grid.from_file(grid_path+grid_file)
   
   #era5_path = f'/oscar/data/deeps/private/chorvat/nextsim/ERA5/ERA5_*{year}.nc'
-  #era5_path = f'/oscar/data/deeps/private/chorvat/data/ERA5/proc/ERA5_*{year}.nc'
-  era5_path='gs://gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3'
+  era5_path = f'/oscar/data/deeps/private/chorvat/data/ERA5/proc/ERA5_*{year}.nc'
+  #era5_path='gs://gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3'
+  #era5_path='gs://gcp-public-data-arco-era5/ar/1959-2023_01_10-full_37-1h-0p25deg-chunk-1.zarr' # 1959-2022-1h-360x181_equiangular_with_poles_conservative.zarr'
 
   
   surface_forcing = SurfaceForcing(
@@ -42,9 +43,9 @@ for year in years:
       end_time=end_time,
       type="physics",
       model_reference_date=datetime(2013, 1, 1), # this is the default
-      wind_dropoff=False,
-      correct_radiation=False,  # default is True
-      coarse_grid_mode="always",  # default is "auto"
+      wind_dropoff=True, # False,
+      correct_radiation=True,  # default is True
+      coarse_grid_mode="always",  # default is "auto", options: always, never
       source={"name": "ERA5", "path": era5_path},
       use_dask=True,
   )

@@ -15,7 +15,7 @@ from matplotlib import dates
 from mpl_toolkits.basemap import Basemap, addcyclic
 #import cartopy
 #import cartopy.crs as ccrs
-#import seapy
+import seapy
 import irregular_grid_interpolator as myInterp
 #from scipiy import interpolate
 from scipy.stats import norm
@@ -48,11 +48,11 @@ end_month  =7  #8 sit
 end_year   =2016
 
 start_day  =1 # 6 vcorr serie initial day
-start_month=1
-start_year =2013
+start_month=6
+start_year =2014
 end_day    =30 # bsie 27/12/2021 = last day
-end_month  =12  # 7  #8 sit
-end_year   =2021 # 2016
+end_month  =3  # 7  #8 sit
+end_year   =2015 # 2016
 
 #Runs (names) or experiments (numbers - starts with 1)
 exp=12
@@ -62,13 +62,13 @@ expt=[31,39,30,38] # final expts (bsose, mevp, mevp+, bbm)
 expt=[30,31,42] # final expts (bsose, mevp, mevp+, bbm)
 #expt=[31,30,40,41] # final expts (bsose, mevp, mevp+, bbm)
 expt=[42,47] 
-expt=[30,47] 
+expt=[48, 30, 20] 
 #exptc=expt
 #expt=[exp]
 
 #Variables
 vname='drift'  # sit_obs_rmse_diff 
-vname='siv'  # sit_obs_rmse_diff 
+vname='sie'  # sit_obs_rmse_diff 
 #vname='vcorr'  # sit_obs_rmse_diff 
 # sie, bsie,
 # sit, siv, sit_rmse, (plot_maps) sit_obs_rmse, sit_obs_diff, sit_obs_rmse_diff
@@ -111,13 +111,13 @@ print(expt)
 runs=['50km_ocean_wind'            ,'50km_bsose_20180102'   ,'50km_hSnowAlb_20180102','50km_61IceAlb_20180102','50km_14kPmax_20180102',       # 5
       '50km_20Clab_20180102'       ,'50km_P14C20_20180102'  ,'50km_LandNeg2_20180102','50km_bsose_20130102'   ,'50km_dragWat01_20180102',     # 10
       '50km_glorys_20180102'       ,'BSOSE'                 ,'50km_mevp_20130102'    ,'50km_lemieux_20130102' ,'50km_h50_20130102',           # 15
-      '50km_hyle_20130102'         ,'50km_ckFFalse_20130102','50km_bWd020_20130102'  ,'mEVP+'                 ,'25km_bbm_20130102',           # 20
-      '25km_mevp_20130102'         ,'12km_bbm_20130102'     ,'12km_mEVP_20130102'    ,'50km_bWd016_20130102'  ,'50km_mCd01_20130102',         # 25
+      '50km_hyle_20130102'         ,'50km_ckFFalse_20130102','50km_bWd020_20130102'  ,'mEVP+'                 ,'25km_bbm_20130106',           # 20
+      '25km_mevp_20130106'         ,'12km_bbm_20130102'     ,'12km_mEVP_20130102'    ,'50km_bWd016_20130102'  ,'50km_mCd01_20130102',         # 25
       '50km_bCd01_20130102'        ,'50km_mWd016_20130102'  ,'50km_10kPcom_20130102' ,'50km_mevp10kP_20130102','BBM_OSCAR', # '50km_b10kP2h_20130102',   # 30
       'mEVP'                       ,'50km_b14kP1h_20130102' ,'50km_m14kP1h_20130102' ,'50km_b14kP2h_20130102' ,'50km_m14kP2h_20130102',       # 35
       '50km_mWd022_20130102'       ,'50km_mWd024_20130102'  ,'BBM-25km'              ,'mEVP-25km'             ,'25km_b10kP2h_20130102',       # 40
       '25km_mWd016_20130102'       ,'EVP'                   ,'BBM-25km'              ,'mEVP-25km'             ,'25km_b10kP2h_20130102',     # 45
-      '50km_bbmGlorys1.5m_20130101','EVP_OSCAR'
+      '50km_bbmGlorys1.5m_20130101','EVP_OSCAR'             ,'26km_bbm4roms_20130106'
       ]
 
 #Colors
@@ -541,6 +541,57 @@ for serie_or_map in serie_or_maps:
             sit_output = data.sit.to_masked_array() # Extract a given variable
             inan_mod=ma.getmaskarray(sit_output[0]); 
             mask = ma.getmaskarray(sit_output[0]) #Get mask
+
+            #calculate a grid cell area for nextsim grid
+            #dlon_spacing=np.abs(np.diff(lon_mod,axis=1))
+            #dlat_spacing=np.abs(np.diff(lat_mod,axis=0))
+            #area_mod=np.zeros(lon_mod.shape)
+            #area_mod[1:-1,1:-1]=111.12*dlon_spacing[1:-1,0:-1]*111.12*dlat_spacing[0:-1,1:-1]
+            ##place the median where large area values occur due to crossing the 180 meridian 
+            #area_mod=np.where(area_mod>100000,np.median(area_mod),area_mod)
+
+            #calculate a grid cell area in km2 from 4 spherical corners (robust for distorted cells)
+            R = 6371 # Earth radius in km
+
+            lon00 = np.radians(lon_mod[:-1,:-1]); lat00 = np.radians(lat_mod[:-1,:-1])
+            lon10 = np.radians(lon_mod[1:,:-1]);  lat10 = np.radians(lat_mod[1:,:-1])
+            lon11 = np.radians(lon_mod[1:,1:]);   lat11 = np.radians(lat_mod[1:,1:])
+            lon01 = np.radians(lon_mod[:-1,1:]);  lat01 = np.radians(lat_mod[:-1,1:])
+
+            def sph2xyz(lonr,lattr):
+              clat = np.cos(lattr)
+              return np.stack((clat*np.cos(lonr), clat*np.sin(lonr), np.sin(lattr)), axis=-1)
+
+            def tri_area_unit(a,b,c):
+              # Spherical triangle area on unit sphere (Girard/L'Huilier vector form).
+              num = np.abs(np.sum(a*np.cross(b,c), axis=-1))
+              den = 1.0 + np.sum(a*b, axis=-1) + np.sum(b*c, axis=-1) + np.sum(c*a, axis=-1)
+              return 2.0*np.arctan2(num, den)
+
+            p00 = sph2xyz(lon00,lat00)
+            p10 = sph2xyz(lon10,lat10)
+            p11 = sph2xyz(lon11,lat11)
+            p01 = sph2xyz(lon01,lat01)
+
+            # Split each quad cell into two triangles: (00,10,11) and (00,11,01)
+            area_cells = (tri_area_unit(p00,p10,p11) + tri_area_unit(p00,p11,p01)) * (R**2)
+
+            area_mod=np.zeros(lon_mod.shape)
+            area_mod[:-1,:-1] = np.abs(area_cells)
+            area_mod = np.where(np.isfinite(area_mod), area_mod, 0)
+            area_valid = area_mod[:-1,:-1]
+            area_valid = area_valid[area_valid > 0]
+            if area_valid.size > 0:
+              print("area_mod interior km2: min={:.3f}, median={:.3f}, max={:.3f}".format(np.min(area_valid), np.median(area_valid), np.max(area_valid)))
+            else:
+              print("area_mod interior km2: no positive finite cells")
+                     
+           
+            plt.figure(); plt.pcolormesh(area_mod); plt.colorbar(); plt.show()
+            # save test figure with current data and time for record keeping
+            time_now=datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            plt.savefig(path_fig+"test/test_"+time_now+".png")
+            plt.close()
             #exit()
           else:
             #datac = xr.concat([datac,data],'time')
@@ -786,7 +837,7 @@ for serie_or_map in serie_or_maps:
           sicc_mo=np.zeros((len(time_mod[ifirst:ilast+1]),np.shape(sic_mod)[1],np.shape(sic_mod)[2]))
 
           #exit()
-          # GIVING BSOSE A DAILY DATASET
+          # GENERATING A DAILY DATASET FOR BSOSE
           if plot_cli==1 and run=='BSOSE':
             sicc_mo=np.zeros((len(time_obsni),np.shape(sic_mod)[1],np.shape(sic_mod)[2]))
             iday2=-9999
@@ -821,14 +872,17 @@ for serie_or_map in serie_or_maps:
             for i in range(np.shape(iext)[1]):
               siccz[iext[0][i],iext[1][i]]=1.
             #iext=np.where(sicct<=.15)[0]; sicct[iext]=0;
+            #exit()
+
             if run=='BSOSE':
               meant = np.multiply(siccz,area_sose)#; meant = np.multiply(meant,16);
-            elif run.find('25')!=-1:
-              meant = np.multiply(siccz,12.5); meant = np.multiply(meant,12.5);
-            elif run.find('12')!=-1:
-              meant = np.multiply(siccz,12.5/2); meant = np.multiply(meant,12.5/2);
+            #elif run.find('25')!=-1:
+            #  meant = np.multiply(siccz,12.5); meant = np.multiply(meant,12.5);
+            #elif run.find('12')!=-1:
+            #  meant = np.multiply(siccz,12.5/2); meant = np.multiply(meant,12.5/2);
             else:
-              meant = np.multiply(siccz,25); meant = np.multiply(meant,25);
+              #meant = np.multiply(siccz,25); meant = np.multiply(meant,25);
+              meant = np.multiply(siccz,area_mod); #meant = np.multiply(meant,25);
             mean[k] = np.sum(meant)/1E6
 
           time=timec[ifirst:ilast] 
@@ -1276,6 +1330,7 @@ for serie_or_map in serie_or_maps:
           figname='cli_'+figname
           plt.plot(time, mean, colors[ke-1],linewidth=2)
         else:
+          ll.append(run)#+' - mean = '+format(np.nanmean(mean),".2f"))
           #ll.append(run+' - mean = '+format(np.nanmean(mean),".2f"))
           if plot_cli==1:
             ll.append(run) # +' - mean = '+format(np.nanmean(mean),".2f"))
