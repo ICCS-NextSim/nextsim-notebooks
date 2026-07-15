@@ -20,10 +20,13 @@ tic
 
 % Set file names.
 
+%file_data=datesrt(2013,1,7);
+file_date=datestr(datenum(2017,7,1),'yyyy-mm-dd');
+
 %OPR_Dir = '/home/arango/ocean/toms/repository/Projects/philex/Mercator/OPR';
 RTR_Dir = '/oscar/data/deeps/private/chorvat/data/GLORYS/3D-southern-ocean/'; % path for ini cond data source
 
-Tfile = 'cmems_mod_glo_phy_my_0.083deg_P1D-m_multi-vars_180.00W-179.92E_80.00S-20.00S_0.49-5727.92m_2013-01-02.nc';
+Tfile =strcat('cmems_mod_glo_phy_my_0.083deg_P1D-m_multi-vars_180.00W-179.92E_80.00S-20.00S_0.49-5727.92m_',file_date,'.nc');
 Ufile = Tfile; % 'ext-PSY3V2R2_1dAV_20070101_20070102_gridU_R20070110.nc.gz';
 Vfile = Tfile; % 'ext-PSY3V2R2_1dAV_20070101_20070102_gridV_R20070110.nc.gz';
 
@@ -32,7 +35,7 @@ GRDname = 'roms_etopo_grid_26km.nc';
 GRDname = [GRDpath,GRDname];
 
 INIpath='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/input/ini_26km/';
-INIname = [INIpath,'ini_2013-01-02_roms_etopo_grid_26km.nc'];
+INIname = strcat([INIpath,'ini_',file_date,'_roms_etopo_grid_26km.nc']);
 
 CREATE = true;                   % logical switch to create NetCDF
 report = false;                  % report vertical grid information

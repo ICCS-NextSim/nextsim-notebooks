@@ -116,8 +116,8 @@ mfilename='write_era2roms.m';
 path_frc='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/input/forcing_26km/'; 
 
 % Run year by year
-StrDay    = datenum(2013,1,1); % '01-Jan-2017'); 
-EndDay    = datenum(2013,1,31); 
+StrDay    = datenum(2017,1,1); % '01-Jan-2017'); 
+EndDay    = datenum(2017,1,31); 
 
 % Base date for ROMS forcing files: "days since 2013-01-01 00:00:00".
 mybasedate = datenum(2013,1,1,0,0,0); % epoch
@@ -135,11 +135,14 @@ Unlimited = true;                       % time dimension is umlimited in
                                         % output files
 
 % Set field element in structure F to process.
-doFields = [5 6 7 9 13 14 15 16]; % process atm fields below
+% all bulk flux variables
+doFields = [5 6 7 9 13 14 15 16 18]; % process atm fields below
 %doFields = [5 9 13]; % process atm fields below
-doFields = [6 7]; % winds only
-doFields = [9 13 14 15]; 
-doFields = [5]; % prcip = rain + snow
+%doFields = [6 7]; % winds only
+%doFields = [9 13 14 15]; 
+%doFields = [18]; 
+
+disp("spliting prcip = rain + snow")
 
 net_lwrad =0;
 corr_swrad=0;
@@ -156,17 +159,18 @@ corr_rain =0;
 
 clear S F
 
-F( 1).Vname  = {'sustr', 'ewss'};
+
+F( 1).Vname  = {'sustr', 'u10'};
 F( 1).Tname  = {'sms_time', 'time'};
 F( 1).input  = 'ERA5_';
-F( 1).output = 'gom_sms_era.nc';
-F( 1).scale  = -1.0/(3*3600.0);
+F( 1).output = 'roms_frc_wstr_era5_';
+F( 1).scale  = 1.0;
 
-F( 2).Vname  = {'svstr', 'nsss'};
+F( 2).Vname  = {'svstr', 'v10'};
 F( 2).Tname  = {'sms_time', 'time'};
 F( 2).input  = 'ERA5_';
-F( 2).output = 'gom_sms_era.nc';
-F( 2).scale  = -1.0/(3*3600.0);
+F( 2).output = 'roms_frc_wstr_era5_';
+F( 2).scale  = 1.0;
 
 F( 3).Vname  = {'shflux', 'null'};
 F( 3).Tname  = {'shf_time', 'time'};
@@ -290,6 +294,11 @@ F(17).input  = 'ERA5_';
 F(17).output = 'gom_PAR_era.nc';
 F(17).scale  = -1.0/(3*3600.0);
 
+F(18).Vname  = {'snowfall', 'msr'};
+F(18).Tname  = {'snow_time',  'time'};
+F(18).input  = 'ERA5_';
+F(18).output = 'roms_frc_snow_era5_';
+F(18).scale  = 1.0;
 
 %FRCNAME == ../../frc/time-stamped/small_grd/roms_frc_sst_oisst_2015.nc |
 %           ../../frc/time-stamped/small_grd/roms_frc_sst_oisst_2016.nc |
@@ -657,6 +666,7 @@ for n = doFields,
 
     StrRec = 1;
     EndRec = 31*24; % length(time);
+    EndRec = length(time);
 
 
 % Read and write forcing fields. The forcing field are scaled to ROMS
@@ -696,15 +706,22 @@ for n = doFields,
           field(field<0)=0;
           field(field>100)=100;
         case 'rain'     
-
-          rain  = nc_read(InpFile, Vecmwf, Rec);
+          rain  = nc_read(InpFile, Vecmwf, Rec); % source variable is total precipitation
           snow_file = fullfile(Dir, strcat(char(F(n).input), 'msr', '_y', num2str(year), '.nc')); % mean snowfall rate
           snow  = nc_read(snow_file, 'msr', Rec);
 
-          field = rain+snow;
+          field = rain-snow;
           field(field<0)=0;
           %field(field>100)=100;
 
+        case 'snow'     
+          snow  = nc_read(InpFile, Vecmwf, Rec);
+          %snow_file = fullfile(Dir, strcat(char(F(n).input), 'msr', '_y', num2str(year), '.nc')); % mean snowfall rate
+          %snow  = nc_read(snow_file, 'msr', Rec);
+
+          field = snow;%+snow;
+          field(field<0)=0;
+          %field(field>100)=100;
 
         case 'swflux'     
           evap  = nc_read(InpFile, 'e' , Rec);      % evaporation

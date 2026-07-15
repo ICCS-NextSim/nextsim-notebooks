@@ -2,7 +2,7 @@
 #SBATCH --job-name=python
 #SBATCH --time=24:00:00
 #SBATCH --nodes=1   
-#SBATCH --mem-per-cpu=10G 
+#SBATCH --mem-per-cpu=80G 
 #SBATCH --ntasks=8
 #SBATCH --output=log_python.log
 #SBATCH -A uoa03669
