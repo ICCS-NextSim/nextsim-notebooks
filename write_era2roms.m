@@ -116,8 +116,8 @@ mfilename='write_era2roms.m';
 path_frc='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/input/forcing_26km/'; 
 
 % Run year by year
-StrDay    = datenum(2017,1,1); % '01-Jan-2017'); 
-EndDay    = datenum(2017,1,31); 
+StrDay    = datenum(2018,1,1); % '01-Jan-2017'); 
+EndDay    = datenum(2018,1,3); 
 
 % Base date for ROMS forcing files: "days since 2013-01-01 00:00:00".
 mybasedate = datenum(2013,1,1,0,0,0); % epoch
@@ -140,7 +140,7 @@ doFields = [5 6 7 9 13 14 15 16 18]; % process atm fields below
 %doFields = [5 9 13]; % process atm fields below
 %doFields = [6 7]; % winds only
 %doFields = [9 13 14 15]; 
-%doFields = [18]; 
+doFields = [13]; 
 
 disp("spliting prcip = rain + snow")
 
@@ -668,6 +668,9 @@ for n = doFields,
     EndRec = 31*24; % length(time);
     EndRec = length(time);
 
+    StrRec=find(StrDay==(epoch+time));
+    EndRec=find(EndDay==(epoch+time));
+
 
 % Read and write forcing fields. The forcing field are scaled to ROMS
 % units.
@@ -712,6 +715,7 @@ for n = doFields,
 
           field = rain-snow;
           field(field<0)=0;
+          field(field==nan)=0;
           %field(field>100)=100;
 
         case 'snow'     
@@ -793,6 +797,10 @@ for n = doFields,
 % Cutting data.
 
       fieldfinal=fieldfinal(ilona:flona,ilata:flata);
+      if sum(isnan(fieldfinal(:)))>0
+	disp("nan in the forcing field")
+        return
+      end
 
 
 % interpolating data if wind

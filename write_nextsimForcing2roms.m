@@ -713,6 +713,10 @@ for n = doFields,
     EndRec = length(time); % 31*24; % 
 
 
+    StrRec=find(StrDay==(epoch+time));
+    EndRec=find(EndDay==(epoch+time));
+
+
 % Read and write forcing fields. The forcing field are scaled to ROMS
 % units.
 

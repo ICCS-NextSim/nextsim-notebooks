@@ -16,12 +16,14 @@
 
 clear
 close all
+
+disp(["this script takes about 30 min (1800 s) to run"])
 tic
 
 % Set file names.
 
 %file_data=datesrt(2013,1,7);
-file_date=datestr(datenum(2017,7,1),'yyyy-mm-dd');
+file_date=datestr(datenum(2017,1,1),'yyyy-mm-dd');
 
 %OPR_Dir = '/home/arango/ocean/toms/repository/Projects/philex/Mercator/OPR';
 RTR_Dir = '/oscar/data/deeps/private/chorvat/data/GLORYS/3D-southern-ocean/'; % path for ini cond data source
