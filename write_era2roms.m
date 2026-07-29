@@ -105,6 +105,9 @@
 clear
 close all
 
+disp(['net shortwave radiation'])
+disp(['https://www.myroms.org/forum/viewtopic.php?t=4312'])
+
 
 % Path to downloaded ERA5 data files.
 Dir = fullfile('/oscar/data/deeps/private/chorvat/data/ERA5/proc/');
@@ -117,7 +120,7 @@ path_frc='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/input/
 
 % Run year by year
 StrDay    = datenum(2018,1,1); % '01-Jan-2017'); 
-EndDay    = datenum(2018,1,3); 
+EndDay    = datenum(2018,12,31); 
 
 % Base date for ROMS forcing files: "days since 2013-01-01 00:00:00".
 mybasedate = datenum(2013,1,1,0,0,0); % epoch
@@ -140,7 +143,7 @@ doFields = [5 6 7 9 13 14 15 16 18]; % process atm fields below
 %doFields = [5 9 13]; % process atm fields below
 %doFields = [6 7]; % winds only
 %doFields = [9 13 14 15]; 
-doFields = [13]; 
+%doFields = [13]; 
 
 disp("spliting prcip = rain + snow")
 
@@ -668,8 +671,8 @@ for n = doFields,
     EndRec = 31*24; % length(time);
     EndRec = length(time);
 
-    StrRec=find(StrDay==(epoch+time));
-    EndRec=find(EndDay==(epoch+time));
+    %StrRec=find(StrDay==(epoch+time));
+    %EndRec=find(EndDay==(epoch+time));
 
 
 % Read and write forcing fields. The forcing field are scaled to ROMS
@@ -682,6 +685,8 @@ for n = doFields,
       mydate = datestr(epoch+time(Rec));
 
       disp(['** Processing: ', Vroms, '  for  ',mydate,' **']);  
+
+      %display(['swrad = net_downward_shortwave_flux_at_sea_water_surface'])
 
       frc_time = time(Rec) - ref_time;
 
@@ -713,7 +718,7 @@ for n = doFields,
           snow_file = fullfile(Dir, strcat(char(F(n).input), 'msr', '_y', num2str(year), '.nc')); % mean snowfall rate
           snow  = nc_read(snow_file, 'msr', Rec);
 
-          field = rain-snow;
+          field = rain-snow;  % rain is total precip - snow
           field(field<0)=0;
           field(field==nan)=0;
           %field(field>100)=100;
@@ -731,6 +736,7 @@ for n = doFields,
           evap  = nc_read(InpFile, 'e' , Rec);      % evaporation
           prec  = nc_read(InpFile, 'tp', Rec);      % precipitation
           field = (evap - prec) .* scale;          
+	  
         case 'shflux'   
           sensbl = nc_read(InpFile, 'sshf' , Rec);  % sensible
           latent = nc_read(InpFile, 'slhf', Rec);   % latent

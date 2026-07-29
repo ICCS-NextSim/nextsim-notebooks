@@ -116,8 +116,8 @@ mfilename='write_nextsimForcing2roms.m';
 path_frc='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/input/forcing_26km/'; 
 
 % Run year by year
-StrDay    = datenum(2013,1,1); % '01-Jan-2017'); 
-EndDay    = datenum(2013,1,31); 
+StrDay    = datenum(2018,1,1); % '01-Jan-2017'); 
+EndDay    = datenum(2018,12,31); 
 
 % Base date for ROMS forcing files: "days since 2013-01-01 00:00:00".
 mybasedate = datenum(2013,1,1,0,0,0); % epoch
@@ -138,12 +138,11 @@ Unlimited = true;                       % time dimension is umlimited in
 doFields = [5 6 7 9 13 14 15 16]; % bulk formula process atm fields below
 doFields = [1 2 3 4 5]; % net fluxes 
 %doFields = [18]; % prcip = rain + snow
-%doFields = [1 2 3 4]; 
-doFields = [3]; 
-%doFields = [5]; 
-%doFields = [1 2 4]; % edges fixed
+%doFields = [1 2 4 5]; 
+doFields = [5]; 
+%doFields = [2 4 5]; % edges fixed
 
-create_new_file=false;
+create_new_file=true;
 
 net_lwrad =0;
 corr_swrad=0;
@@ -189,7 +188,8 @@ F( 4).scale  = 1.0;
 F( 5).Vname  = {'swrad', 'null'};
 F( 5).Tname  = {'srf_time',  'time'};
 F( 5).input  = 'Moorings_';
-F( 5).output = 'roms_frc_swrad_ice_nextsim_';
+F( 5).output = 'roms_frc_swrad_nextsim_';
+%F( 5).output = 'roms_frc_swrad_ice_nextsim_';
 F( 5).scale  = 1.0;
 
 F( 6).Vname  = {'Uwind', 'u10'};
@@ -678,6 +678,8 @@ ref_time = (mybasedate - epoch);
 
 StrYear  = str2num(datestr(StrDay, 'yyyy'));
 EndYear  = str2num(datestr(EndDay, 'yyyy'));
+StrMonth  = str2num(datestr(StrDay, 'mm'));
+EndMonth  = str2num(datestr(EndDay, 'mm'));
 
 MyRec = zeros([1 length(F)]);
 
@@ -689,12 +691,13 @@ for n = doFields,
 
   while (year <= EndYear)
 
-    % loop over the months
+  % loop over months for nextsim output files
+  for month=StrMonth:EndMonth 
 
     suffix  = strcat(num2str(year), '.nc');
     %InpFile = fullfile(Dir, strcat(char(F(n).input),suffix));
     %InpFile  = fullfile(Dir, strcat(char(F(n).input), char(F(n).Vname{2}), '_y', num2str(year), '.nc'));
-    InpFile  = fullfile(Dir, strcat(char(F(n).input), yearstr, 'm01.nc'));
+    InpFile  = fullfile(Dir, strcat(char(F(n).input), yearstr, 'm',num2str(month,'%02d'),'.nc'));
 
     %OutFile = char(F(n).output);
     OutFile = strcat(path_frc,char(F(n).output),num2str(year),'.nc'); % output filename
@@ -712,9 +715,8 @@ for n = doFields,
     StrRec = 1;
     EndRec = length(time); % 31*24; % 
 
-
-    StrRec=find(StrDay==(epoch+time));
-    EndRec=find(EndDay==(epoch+time));
+    [dif StrRec]=nanmin(abs(StrDay-(epoch+time)));
+    [dif EndRec]=nanmin(abs(EndDay-(epoch+time)));
 
 
 % Read and write forcing fields. The forcing field are scaled to ROMS
@@ -757,22 +759,26 @@ for n = doFields,
           %field(field>100)=100;
 
         case 'swflux'     
-          fwflux  = nc_read(InpFile, 'fwflux' , Rec);      % downward freshwater flux
-          field = -(fwflux) ./ 1000; % dividing by rho air (1000 kg/m3) and *-1 to make it upward           
+          fwflux  = nc_read(InpFile, 'fwflux' , Rec);      % upward freshwater flux / direction is wrong on the nextsim file
+          field = (fwflux) ./ 1000; % dividing by rho air (1000 kg/m3) and *-1 to make it upward           
 
         case 'shflux'   
 	  display(['net heat flux using net shortwave (solar) + non solar = longwave+sensible+latent+ice heat fluxes'])
-          %sensbl = nc_read(InpFile, 'hfss' , Rec);  % sensible
-          %latent = nc_read(InpFile, 'hfsl', Rec);   % latent
-          %nlwrad = nc_read(InpFile, 'rls', Rec);    % net longwave
+          sensbl = nc_read(InpFile, 'hfss' , Rec);  % sensible
+          latent = nc_read(InpFile, 'hfsl', Rec);   % latent
+          nlwrad = nc_read(InpFile, 'rls', Rec);    % net longwave
           nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
-          nonsol = nc_read(InpFile, 'rsnos', Rec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
-          %field = (sensbl+latent+nlwrad+nswrad) .* -1;
-          field = -nswrad+nonsol;
+          field = (sensbl+latent+nlwrad+nswrad) .* -1;
+          %nonsol = nc_read(InpFile, 'rsnos', Rec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
+          %field = -nswrad+nonsol;
 
-        case 'swrad'   
-          nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave under ice
-          field = (nswrad) .* -1;
+        case 'swrad'  
+	  %disp(['you must provide ROMS with both net shortwave and net heat flux, or net shortwave and activate #define BULK_FLUXES to have ROMS compute sensible and latent heat flux from marine boundary layer conditions, and add this to net radiation to get net heat flux.'])
+	  %disp(["we're providing the correct variable."])
+          %nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave under ice
+          %field = (nswrad) .* -1;
+          nswrad = nc_read(InpFile, 'ssrd', Rec);    % net shortwave under ice
+          field = (nswrad) .*1;
 
         otherwise
           field = nc_read(InpFile, Vecmwf, Rec);
@@ -923,14 +929,19 @@ for n = doFields,
     end
 
 
+  end %  for month=StrMonth:EndMonth 
+  % loop over months
 
 %  Advance year counter.  Recall all input files are split in annual
 %  files.
 
     year = year + 1;
 
-  end
-end
+  end %  while (year <= EndYear)
+
+end % for n = doFields,
+
+
 
 
 romsf='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/26km_era5_20130102/roms_his.nc';

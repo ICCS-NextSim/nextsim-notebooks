@@ -8,7 +8,7 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem-per-cpu=10G
 #SBATCH --partition=batch
-#SBATCH --output=log_python.log
+#SBATCH --output=/oscar/home/rcostasa/log_python.log
 #SBATCH --account=epscor-condo
 
 echo Remember to load python

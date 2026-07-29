@@ -11,7 +11,6 @@ hfsl =squeeze(ncread(file,'hfsl' ,[1 1 1],[Inf Inf 1])); % surface_upward_latent
 hfss =squeeze(ncread(file,'hfss' ,[1 1 1],[Inf Inf 1])); % surface_upward_sensible_heat_flux
 rls  =squeeze(ncread(file,'rls'  ,[1 1 1],[Inf Inf 1])); % surface_net_upward_longwave_flux
 rss  =squeeze(ncread(file,'rss'  ,[1 1 1],[Inf Inf 1])); % surface_net_upward_shortwave_flux 
-rss  =squeeze(ncread(file,'rss'  ,[1 1 1],[Inf Inf 1])); % surface_net_upward_shortwave_flux 
 ssrd =squeeze(ncread(file,'ssrd' ,[1 1 1],[Inf Inf 1])); % surface_downwelling_shortwave_flux_in_air 
 
 % testing
@@ -36,7 +35,7 @@ nansum(dif(:))
 %title('hfsl + rls + hfss')
 
 figure; hold on;
-pcolor(data1)
+imagesc(data1)
 shading flat
 colorbar
 title('data1')
