@@ -139,10 +139,10 @@ doFields = [5 6 7 9 13 14 15 16]; % bulk formula process atm fields below
 doFields = [1 2 3 4 5]; % net fluxes 
 %doFields = [18]; % prcip = rain + snow
 %doFields = [1 2 4 5]; 
-doFields = [5]; 
-%doFields = [2 4 5]; % edges fixed
+%doFields = [5]; 
+doFields = [2]; % edges fixed
 
-create_new_file=true;
+create_new_file=false
 
 net_lwrad =0;
 corr_swrad=0;
@@ -160,13 +160,13 @@ corr_rain =0;
 clear S F
 
 
-F( 1).Vname  = {'sustr', 'taux'};
+F( 1).Vname  = {'sustr', 'tauy'}; % nextsim writes u strees in tauy (wrong)
 F( 1).Tname  = {'sms_time', 'time'};
 F( 1).input  = 'Moorings_';
 F( 1).output = 'roms_frc_ustr_nextsim_';
 F( 1).scale  = 1.0;
 
-F( 2).Vname  = {'svstr', 'tauy'};
+F( 2).Vname  = {'svstr', 'taux'}; % nextsim writes v strees in taux (wrong)
 F( 2).Tname  = {'sms_time', 'time'};
 F( 2).input  = 'Moorings_';
 F( 2).output = 'roms_frc_vstr_nextsim_';
@@ -793,20 +793,20 @@ for n = doFields,
 % integration from previous accumulation.
 % At 3 hour step don't change anything
 
-      if (F(n).scale < 0),
-        step = rem(frc_time,0.5)*24;
-        if step == 3
-          fieldfinal = field;
-        else
-          fieldfinal = field - field_previous;  % At other steps subtract
-        end                                     % the previous accumulation
+      %if (F(n).scale < 0),
+      %  step = rem(frc_time,0.5)*24;
+      %  if step == 3
+      %    fieldfinal = field;
+      %  else
+      %    fieldfinal = field - field_previous;  % At other steps subtract
+      %  end                                     % the previous accumulation
 
-        frc_time = frc_time - 1.5/24;	        % Center forcing time on the
-                                                % accumulation interval
+      %  frc_time = frc_time - 1.5/24;	        % Center forcing time on the
+      %                                          % accumulation interval
 
-        field_previous = field;                 % Save this accumulation
-                                                % to on the next step
-      end
+      %  field_previous = field;                 % Save this accumulation
+      %                                          % to on the next step
+      %end
 
 % If appropriate, flip the data so the origin (1,1) corresponds to
 % the lower-left corner (LonMin,LatMin) of the extracted region.
