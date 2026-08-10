@@ -29,12 +29,6 @@ selected_date = '2018-01-02 00:00:00'
 plot_var = 'temp'
 # Plot currents (u, v vectors) as arrows
 plot_currents = True
-# Plot ERA5 10m wind vectors as black arrows
-plot_winds = True
-# Plot ROMS wind stress (sustr/svstr) as red arrows
-plot_wind_stress = True
-# Plot neXtSIM forcing wind stress as green arrows
-plot_nextsim_stress = True
 
 # Animation settings
 create_animation = True # False # True  # Set to True to create video animation
@@ -61,11 +55,18 @@ animation_interval = 200  # milliseconds between frames
 # Format: 'YYYY-MM-DD HH:MM:SS' or None
 animation_start = '2018-01-02 00:00:00' # None
 animation_end   = '2018-01-02 00:00:00' # None
-#animation_start = None
-#animation_end   = None
+animation_start = None
+animation_end   = None
 # Time step between frames: None = every available time step
 # Examples: '1D' (daily), '6H' (6-hourly), '3D' (every 3 days)
 animation_time_delta = '6H'
+
+# Plot ERA5 10m wind vectors as black arrows
+plot_winds = False
+# Plot ROMS wind stress (sustr/svstr) as red arrows
+plot_wind_stress = True
+# Plot neXtSIM forcing wind stress as green arrows
+plot_nextsim_stress = False
 
 ###########################################################################################################
 # Paths

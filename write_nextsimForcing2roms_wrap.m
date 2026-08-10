@@ -139,8 +139,8 @@ doFields = [5 6 7 9 13 14 15 16]; % bulk formula process atm fields below
 doFields = [1 2 3 4 5]; % net fluxes 
 %doFields = [18]; % prcip = rain + snow
 %doFields = [1 2 4 5]; 
-doFields = [1]; 
-%doFields = [1 2]; % edges fixed
+doFields = [3]; 
+%doFields = [1]; % fix edges, use 1 only for winds
 
 create_new_file=false;
 
@@ -768,13 +768,15 @@ for n = doFields,
 
         case 'shflux'   
 	  display(['net heat flux using net shortwave (solar) + non solar = longwave+sensible+latent+ice heat fluxes'])
-          sensbl = nc_read(InpFile, 'hfss' , Rec);  % sensible
-          latent = nc_read(InpFile, 'hfsl', Rec);   % latent
-          nlwrad = nc_read(InpFile, 'rls', Rec);    % net longwave
-          nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
-          field = (sensbl+latent+nlwrad+nswrad) .* -1;
-          %nonsol = nc_read(InpFile, 'rsnos', Rec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
-          %field = -nswrad+nonsol;
+          %sensbl = nc_read(InpFile, 'hfss' , Rec);  % sensible
+          %latent = nc_read(InpFile, 'hfsl', Rec);   % latent
+          %nlwrad = nc_read(InpFile, 'rls', Rec);    % net longwave
+          %nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
+          %field = (sensbl+latent+nlwrad+nswrad) .* -1;
+
+          nswrad = nc_read(InpFile, 'ssrd', Rec);    % downward shortwave 
+          nonsol = nc_read(InpFile, 'rsnos', Rec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
+          field = nswrad-nonsol;
 
         case 'swrad'  
 	  %disp(['you must provide ROMS with both net shortwave and net heat flux, or net shortwave and activate #define BULK_FLUXES to have ROMS compute sensible and latent heat flux from marine boundary layer conditions, and add this to net radiation to get net heat flux.'])
