@@ -107,6 +107,7 @@ close all
 
 
 % Path to downloaded ERA5 data files.
+Dir = fullfile('/oscar/data/deeps/private/chorvat/santanarc/n/southern/runs/26km_bbmGlorys_20130106/output/');
 Dir = fullfile('/oscar/data/deeps/private/chorvat/santanarc/n/southern/runs/26km_bbm4roms_20130106/output/');
 
 % current script name
@@ -136,10 +137,10 @@ Unlimited = true;                       % time dimension is umlimited in
 
 % Set field element in structure F to process.
 doFields = [5 6 7 9 13 14 15 16]; % bulk formula process atm fields below
-doFields = [1 2 3 4 5]; % net fluxes 
-%doFields = [18]; % prcip = rain + snow
+doFields = [1 3 4 5 19 20]; % net fluxes 
+%doFields = [18]; % precip = rain + snow
 %doFields = [1 2 4 5]; 
-doFields = [3]; 
+doFields = [5]; 
 %doFields = [1]; % fix edges, use 1 only for winds
 
 create_new_file=false;
@@ -303,7 +304,17 @@ else
   F(18).scale  = 1.0;
 end
 
+F(19).Vname  = {'SST', 'sst'};
+F(19).Tname  = {'sst_time', 'time'};
+F(19).input  = 'Moorings_';
+F(19).output = 'roms_frc_sst_nextsim_';
+F(19).scale  = 1.0;
 
+F(20).Vname  = {'dQdSST', 'null'};
+F(20).Tname  = {'sst_time', 'time'};
+F(20).input  = 'Moorings_';
+F(20).output = 'roms_frc_dqsst_nextsim_';
+F(20).scale  = 1.0;
 
 %--------------------------------------------------------------------------
 % ROMS
@@ -771,12 +782,60 @@ for n = doFields,
           %sensbl = nc_read(InpFile, 'hfss' , Rec);  % sensible
           %latent = nc_read(InpFile, 'hfsl', Rec);   % latent
           %nlwrad = nc_read(InpFile, 'rls', Rec);    % net longwave
-          %nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
+          nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
           %field = (sensbl+latent+nlwrad+nswrad) .* -1;
 
-          nswrad = nc_read(InpFile, 'ssrd', Rec);    % downward shortwave 
+          %swrad = nc_read(InpFile, 'ssrd', Rec);    % downward shortwave 
           nonsol = nc_read(InpFile, 'rsnos', Rec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
-          field = nswrad-nonsol;
+          field = -nswrad+nonsol;
+          %data=field; figure; hold on; pcolor(data); shading flat; colorbar;
+	  %return
+
+        case 'dQdSST'   
+	  nh=2;
+	  nt=2;
+          nswrad = -nc_read(InpFile, 'rss');
+	  nswrad1=nanmean(nswrad(:,:,StrRec:round((EndRec-StrRec)/nh)),3);
+	  nswrad2=nanmean(nswrad(:,:,EndRec-round((EndRec-StrRec)/nh):end),3);
+          nonsol = nc_read(InpFile, 'rsnos');    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
+	  nonsol1=nanmean(nonsol(:,:,StrRec:round((EndRec-StrRec)/nh)),3);
+	  nonsol2=nanmean(nonsol(:,:,EndRec-round((EndRec-StrRec)/nh):end),3);
+	  sst = nc_read(InpFile, 'sst');    
+	  sst1=nanmean(sst(:,:,StrRec:round((EndRec-StrRec)/nt)),3);
+	  sst2=nanmean(sst(:,:,EndRec-round((EndRec-StrRec)/nt):end),3);
+
+          %swrad = nc_read(InpFile, 'ssrd', StrRec);    % downward shortwave 
+          %nswrad2 = -nc_read(InpFile, 'rss', EndRec);    % downward shortwave 
+          %nonsol2 = nc_read(InpFile, 'rsnos', EndRec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
+
+          %sst2 = nc_read(InpFile, 'sst', EndRec); 
+
+	  dQ = ((nswrad1+nonsol1)-(nswrad2+nonsol2));
+          dSST=sst1-sst2;
+          dSST(abs(dSST) < 0.01) = NaN;
+
+	  load rwb.mat
+          data=nswrad1+nonsol1; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
+          data=nswrad2+nonsol2; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
+
+          dats='dQ'; eval(['data=',dats,';']); figure; hold on; pcolor(data); title(dats); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
+
+          dQdSST = dQ ./ nanmin(dSST(:));
+
+          data=sst1; figure; hold on; pcolor(data); shading flat; colorbar; %caxis([-400 400]); colormap(rwb)
+          data=sst2; figure; hold on; pcolor(data); shading flat; colorbar; %caxis([-400 400]); colormap(rwb)
+          data=dSST; figure; hold on; pcolor(data); shading flat; colorbar; %caxis([-400 400]); colormap(rwb)
+          data=dQdSST; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
+          return
+          %dQdSST(abs(dSST) < 0.01) = NaN;
+          %dQdSST = -abs(dQdSST);
+
+          %data=dQ; figure; hold on; pcolor(data); shading flat; colorbar;
+          %data=dSST; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-0.01 0.01])
+
+          field = dQdSST;
+
+          Rec=EndRec-1;
 
         case 'swrad'  
 	  %disp(['you must provide ROMS with both net shortwave and net heat flux, or net shortwave and activate #define BULK_FLUXES to have ROMS compute sensible and latent heat flux from marine boundary layer conditions, and add this to net radiation to get net heat flux.'])

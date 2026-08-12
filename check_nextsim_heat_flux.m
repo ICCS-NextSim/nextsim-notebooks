@@ -2,7 +2,7 @@ clear
 close all
 
 path='/oscar/data/deeps/private/chorvat/santanarc/n/southern/runs/26km_bbm4roms_20130106/output/';
-%path='/oscar/data/deeps/private/chorvat/santanarc/n/southern/runs/26km_bbmGlorys_20130106/output/';
+path='/oscar/data/deeps/private/chorvat/santanarc/n/southern/runs/26km_bbmGlorys_20130106/output/';
 file=[path,'Moorings_2018m01.nc'];
 
 t=1;
@@ -60,7 +60,7 @@ caxis([-800 1000])
 colormap(jet)
 
 figure; hold on;
-imagesc(data1-data2)
+imagesc(data1+data2)
 shading flat
 colorbar
 title('data1 - data2')
