@@ -143,7 +143,7 @@ doFields = [5 6 7 9 13 14 15 16 18]; % process atm fields below
 %doFields = [5 9 13]; % process atm fields below
 %doFields = [6 7]; % winds only
 %doFields = [9 13 14 15]; 
-%doFields = [13]; 
+doFields = [16]; 
 
 disp("spliting prcip = rain + snow")
 

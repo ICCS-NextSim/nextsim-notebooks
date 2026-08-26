@@ -39,37 +39,37 @@ plt.close('all')
 
 #Time
 start_day  =24 # 6 vcorr serie initial dayi, if year 2013
-#start_day  =1 # 6 vcorr serie initial dayi, if year 2013
+start_day  =5 # 6 vcorr serie initial dayi, if year 2013
 start_month=7
 start_year =2016
 end_day    =25 #24 # bsie
-end_day    =30 #24 # bsie
+end_day    =6 #24 # bsie
 end_month  =7  #8 sit
 end_year   =2016
 
 start_day  =1 # 6 vcorr serie initial day
-start_month=6
-start_year =2014
+start_month=1
+start_year =2016
 end_day    =30 # bsie 27/12/2021 = last day
-end_month  =3  # 7  #8 sit
-end_year   =2015 # 2016
+end_month  =12  # 7  #8 sit
+end_year   =2016
 
 #Runs (names) or experiments (numbers - starts with 1)
 exp=12
 exptc=[12,31,exp] # if serie_or_map!=0
 expt=exptc
 expt=[31,39,30,38] # final expts (bsose, mevp, mevp+, bbm)
-expt=[30,31,42] # final expts (bsose, mevp, mevp+, bbm)
+expt=[31,30] # final expts (bsose, mevp, mevp+, bbm)
 #expt=[31,30,40,41] # final expts (bsose, mevp, mevp+, bbm)
-expt=[42,47] 
-expt=[48, 30, 20] 
+#expt=[49,47] 
+#expt=[48, 30, 20] 
 #exptc=expt
 #expt=[exp]
 
 #Variables
 vname='drift'  # sit_obs_rmse_diff 
-vname='sie'  # sit_obs_rmse_diff 
-#vname='vcorr'  # sit_obs_rmse_diff 
+vname='sic'  # sit_obs_rmse_diff 
+#vname='newice'  # sit_obs_rmse_diff 
 # sie, bsie,
 # sit, siv, sit_rmse, (plot_maps) sit_obs_rmse, sit_obs_diff, sit_obs_rmse_diff
 # siv, drift, driftp90, vcorr, vcorr_pack, vcorr_diff, divergence, shear, processed variable e.g. 'bsie=(confusion matrix)', 'sit' 
@@ -83,17 +83,18 @@ kmv=-1
 
 # Plot types
 plot_scatter=0
-plot_series =1
+plot_series =0
 plot_hist   =0
 plot_video  =0
-plot_vchoice=0 # not working yet. it will for my webpage
+plot_vchoice=1 # not working yet. it will for my webpage
 plot_anim   =0 # solo video
 plot_maps   =0 # seasonal maps
 plot_mapo   =0 # maps with obs / based on plot_video and plot_smap
 plot_smap   =0 # solo map
 
+plot_obs    =0
 plot_cli    =0
-interp_obs  =1 # only for SIE maps obs has 2x the model resolution
+interp_obs  =0 # only for SIE maps obs has 2x the model resolution
 hist_norm   =0
 plot_atm    =0
 plot_track  =0
@@ -113,11 +114,11 @@ runs=['50km_ocean_wind'            ,'50km_bsose_20180102'   ,'50km_hSnowAlb_2018
       '50km_glorys_20180102'       ,'BSOSE'                 ,'50km_mevp_20130102'    ,'50km_lemieux_20130102' ,'50km_h50_20130102',           # 15
       '50km_hyle_20130102'         ,'50km_ckFFalse_20130102','50km_bWd020_20130102'  ,'mEVP+'                 ,'25km_bbm_20130106',           # 20
       '25km_mevp_20130106'         ,'12km_bbm_20130102'     ,'12km_mEVP_20130102'    ,'50km_bWd016_20130102'  ,'50km_mCd01_20130102',         # 25
-      '50km_bCd01_20130102'        ,'50km_mWd016_20130102'  ,'50km_10kPcom_20130102' ,'50km_mevp10kP_20130102','BBM_OSCAR', # '50km_b10kP2h_20130102',   # 30
+      '50km_bCd01_20130102'        ,'50km_mWd016_20130102'  ,'50km_10kPcom_20130102' ,'50km_mevp10kP_20130102','BBM', # '50km_b10kP2h_20130102',   # 30
       'mEVP'                       ,'50km_b14kP1h_20130102' ,'50km_m14kP1h_20130102' ,'50km_b14kP2h_20130102' ,'50km_m14kP2h_20130102',       # 35
       '50km_mWd022_20130102'       ,'50km_mWd024_20130102'  ,'BBM-25km'              ,'mEVP-25km'             ,'25km_b10kP2h_20130102',       # 40
       '25km_mWd016_20130102'       ,'EVP'                   ,'BBM-25km'              ,'mEVP-25km'             ,'25km_b10kP2h_20130102',     # 45
-      '50km_bbmGlorys1.5m_20130101','EVP_OSCAR'             ,'26km_bbm4roms_20130106'
+      '50km_bbmGlorys1.5m_20130101','EVP_OSCAR'             ,'26km_bbm4roms_20130106','BBM_OSCAR'
       ]
 
 #Colors
@@ -590,7 +591,7 @@ for serie_or_map in serie_or_maps:
             plt.figure(); plt.pcolormesh(area_mod); plt.colorbar(); plt.show()
             # save test figure with current data and time for record keeping
             time_now=datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-            plt.savefig(path_fig+"test/test_"+time_now+".png")
+            plt.savefig(path_fig+"test/test_"run+"_"+time_now+".png")
             plt.close()
             #exit()
           else:
@@ -2897,7 +2898,179 @@ for serie_or_map in serie_or_maps:
             if os.path.exists(path_fig+run)==False:
               os.mkdir(path_fig+run)
             anim.save(figname, writer=FFwriter, dpi = 150)
+
+
+      ### Plot vchoice 
+      if plot_vchoice==1:
+        print('Ploting vchoice: '+vname+' '+run)
+        plt.rcParams.update({'font.size': 12})
+        if ke==1 and (vname=='sie' or vname=='sic'): # if first expt load obs
+          fig, ax = plt.subplots(1,len(expt), figsize = (16,8)) # landscape
+
+      
+        if ke>=1 and (vname=='sie' or vname=='sic'): # if first expt load obs
+          fps=24
+          sit = vdatac;  #_output = datac.sit.to_masked_array() # Extract a given variable
+          sic_mod = sicc #_output = datac.sit.to_masked_array() # Extract a given variable
     
+          diff=np.abs(int(time_obsni[0])-np.array(time_modi)); min_diff=np.min(diff)
+          ifirst=np.where(diff==min_diff)[0][0]#-1; 
+          if ifirst<0:
+            ifirst=0
+          diff=np.abs(int(time_obsni[-1])-np.array(time_modi)); min_diff=np.min(diff)
+          ilast=np.where(diff==min_diff)[-1][-1]+1
+          sicc_mo=np.zeros((len(time_mod[ifirst:ilast])+1,np.shape(sic_mod)[1],np.shape(sic_mod)[2]))
+          #sicc_mo=sic_mod[ifirst:ilast+1][:][:] #,np.shape(sic_mod)[1],np.shape(sic_mod)[2]))
+          k=-1
+          #Processing model SIC to get extent 
+          for t in range(ifirst,ilast+1,1): # (np.shape(sicc_mod)[0]):
+            k+=1
+            print('Processing model SIC to get extent time: '+time_mods[t].strftime("%Y%m%d%HH:%MM"))
+            sicct=sic_mod[t];
+            #iext=np.where(sicct>.15)#[0]; sicct[iext]=1;
+            #for ii in range(np.shape(iext)[1]):
+            #  sicct[iext[0][ii],iext[1][ii]]=1.
+            sicc_mo[k]=sicct
+  
+          if run=='BSOSE':
+            st = tictoc.time();   print('Creating weights to interp. BSOSE to model grid ...'); # get the start time
+            func=myInterp.IrregularGridInterpolator(np.array(lon_mod),np.array(lat_mod),np.array(lon_nex),np.array(lat_nex))#[0]
+            et = tictoc.time()-st; print('Execution time:', et, 'seconds')
+  
+          time_modi=time_modi[ifirst:ilast]
+          # daily average
+          if interp_obs==1:
+            sicc_mod=np.zeros((len(time_obs),np.shape(lon_nex)[0],np.shape(lon_nex)[1]))
+          #else:
+          #  sicc_mod=np.zeros((len(time_obs),np.shape(lon_obs)[0],np.shape(lon_obs)[1]))
+          iday2=-9999
+          for t in range(len(time_obs)): # (np.shape(sicc_mod)[0]):
+            if run=='BSOSE':
+              # find the closest date
+              diff=np.abs(int(time_obsni[t])-np.array(time_modi)); min_diff=np.min(diff)
+              iday=np.where(diff==min_diff)[0][0];
+              print(iday)
+              if iday!=iday2:
+                # interp to nextsim grid
+                siccz=func.interp_field(np.array(sicc_mo[iday]))#[0]
+                #st = tictoc.time(); print('Interp BSOSE SIC to nextsim grid: '+time_obs[t].strftime("%Y%m%d%HH:%MM"))
+                #siccz=seapy.oasurf(np.array(lon_mod),np.array(lat_mod),np.array(sicc_mo[iday]),np.array(lon_nex),np.array(lat_nex))[0]
+                #et = tictoc.time()-st; print('Execution time:', et, 'seconds')
+                siccz[inan_mod]=np.nan
+                iday2=iday;
+    
+              print('Processing model SIC to get extent time: '+time_obs[t].strftime("%Y%m%d%HH:%MM"))
+              sicc_ex=np.zeros((np.shape(siccz)[0],np.shape(siccz)[1]))
+              iext=np.where(siccz>.15)#[0]; sicct[iext]=1;
+              for ii in range(np.shape(iext)[1]):
+                sicc_ex[iext[0][ii],iext[1][ii]]=1.
+              sicc_mod[t]=sicc_ex # np.nanmean(sicc_mo[iday,:,:],axis=0)
+    
+            else:  
+              iday=np.where(time_obsni[t]==time_modi)[0]
+              if interp_obs==1:
+                siccz=np.nanmean(sicc_mo[iday,:,:],axis=0)
+                #exit()
+                #sicc_mod[t]=siccz # np.nanmean(sicc_mo[iday,:,:],axis=0)
+                if vname=='sie':
+                  print('Processing model SIC to get extent time: '+time_obs[t].strftime("%Y%m%d%HH:%MM"))
+                  sicct=np.zeros((np.shape(siccz)[0],np.shape(siccz)[1]))
+                  iext=np.where(siccz>.15)#[0]; sicct[iext]=1;
+                  for ii in range(np.shape(iext)[1]):
+                    sicct[iext[0][ii],iext[1][ii]]=1.
+                  sicct[inan_mod]=np.nan
+                  sicc_mod[t]=sicct
+                else:
+                  siccz[inan_mod]=np.nan
+                  sicc_mod[t]=siccz
+              #else:
+              #  sicc_modm=np.nanmean(sicc_mo[iday,:,:],axis=0)
+              #  st = tictoc.time(); print('Interp model SIC to obs grid: '+time_obs[t].strftime("%Y%m%d%HH:%MM"))
+              #  sicc_mod[t]=seapy.oasurf(np.array(lon_mod),np.array(lat_mod),np.array(sicc_modm),np.array(lon_obs),np.array(lat_obs))[0]
+              #  et = tictoc.time()-st; print('Execution time:', et, 'seconds')
+              sicc_mod=sicc_mo;
+
+          plt.rcParams['animation.ffmpeg_path'] = 'ffmpeg'
+          #sit_output = datac.sit.to_masked_array() # Extract a given variable
+          #time = datac.time.indexes['time']
+      
+          time=time_mods; mask=1-mask; 
+          time=time_obsix
+          #variable = sicc_mod;
+          interval=10 #len(time))
+
+
+          ax[ke-1].set_title(run,loc='right')
+          m = Basemap(projection='splaea',boundinglat=-55,lon_0=180,resolution='l',ax=ax[ke-1])
+          lonp, latp = m(lon_mod,lat_mod) #,inverse=True)
+          lonv, latv = m(lon_modv,lat_modv)#,inverse=True)
+
+          divider = make_axes_locatable(ax[ke-1])
+          cax = divider.append_axes('right', size='5%', pad=0.05)
+          cmap = cmocean.cm.ice
+          if ke==1:
+            variable1 = sicc_mod;
+            im1 = m.pcolormesh(lonp,latp,variable1[0],cmap=cmap,vmin=0,vmax=1)
+            fig.colorbar(im1, cax=cax, orientation='vertical')
+          else:
+            variable2 = sicc_mod;
+            im2 = m.pcolormesh(lonp,latp,variable2[0],cmap=cmap,vmin=0,vmax=1)
+            fig.colorbar(im2, cax=cax, orientation='vertical')
+
+          #im22 = m.quiver(lonov, latov, uc_mod[0], vc_mod[0],color='black',width=0.002,scale=500.0) 
+          #qk=plt.quiverkey(im22,.5,.5,10,'10 km/day',labelpos='S',fontproperties={'size':8})
+          m.drawcoastlines()
+          m.fillcontinents(color='grey',lake_color='aqua')
+          # add wrap-around point in longitude.
+          longr, latgr = m([0,0],[-90,-70.5])#,inverse=True)
+          m.plot(longr,latgr,color='grey',linewidth=2)
+
+
+          #ax[ke-1].set_title(run,loc='right')
+          ##ax[ke].set_title('Date : {} '.format(time_obs[0].strftime('%Y.%m.%d')), loc = 'left')
+          #ax[ke-1].set_facecolor('xkcd:putty')
+          ## including colorbar
+          #divider = make_axes_locatable(ax[ke-1])
+          #cax = divider.append_axes('right', size='5%', pad=0.05)
+          #cmap = cmocean.cm.ice
+      
+          #if ke==1:
+          #  variable1 = sicc_mod;
+          #  #fig, ax1 = plt.subplots(1, 1 ,figsize=(8,8))
+          #  im1 = ax[ke-1].imshow(variable1[0],cmap=cmap,origin = 'lower',animated=True,vmin=0.0,vmax = 1.0)
+          #  fig.colorbar(im1, cax=cax, orientation='vertical')
+          #else:
+          #  variable2 = sicc_mod;
+          #  im2 = ax[ke-1].imshow(variable2[0],cmap=cmap,origin = 'lower',animated=True,vmin=0.0,vmax = 1.0)
+          #  fig.colorbar(im2, cax=cax, orientation='vertical')
+      
+
+        if ex==expt[-1]:
+
+          def animates(i):
+            im1.set_array(variable1[i])
+            ax[0].set_title('{}'.format(time_obsix[i].strftime('%Y.%m.%d')), loc = 'left')
+            im2.set_array(variable2[i])
+            return [im1,im2]
+
+          time=time_obsix
+          #Nt = np.shape(variable)[0]
+          plt.rcParams['animation.ffmpeg_path'] = 'ffmpeg'
+          anim = animation.FuncAnimation(fig, animates, frames=len(time),
+                                             interval=interval, blit=True)
+          FFwriter = animation.FFMpegWriter( fps = fps)
+          if plt_show==1:
+            plt.show()
+
+          ##Save animation 
+          figname=path_fig+run+'/vchoice_map_mod_'+vname+'_'+str(start_year)+'-'+str(start_month)+'-'+str(start_day)+'_'+str(end_year)+'-'+str(end_month)+'-'+str(end_day)+'.mp4'
+
+          if save_fig==1:
+            print('Saving: '+figname)
+            if os.path.exists(path_fig+run)==False:
+              os.mkdir(path_fig+run)
+            anim.save(figname, writer=FFwriter, dpi = 150)
+
     
       ### Plot scatter plot
       if plot_scatter==1:

@@ -15,58 +15,80 @@ from matplotlib import animation, rc
 
 plt.close('all')
 
-runs=[1,5] # index of experiments to compare (1-based index)
+runs=[1,10] # index of experiments to compare (1-based index)
+runs=[8,9] # ice vs no ice heat
+runs=[5,11]
+runs=[8,12]
+runs=[11,12]
 
-expts = ['26km_romsIce_20130102','26km_romsBBM_20130102','26km_netDiff_20130102','26km_netTNUDG_5.0','26km_netNewWinds'   
+expts = [
+'26km_romsIce_20130102','26km_romsBBM_20130102','26km_netDiff_20130102','26km_netTNUDG_5.0','26km_netNewWinds', # 5 
+'26km_netQCorrection'  ,'26km_netNonIce'       ,'26km_netQCorrEra5'    ,'26km_nNonIceQCorr','26km_bulkD2m'    , # 10
+'26km_netD2mNonSol'    ,'26km_netD2mQCorrEra5' ,'26km_nD2mNonIce'      ,'26km_nD2mNonIceQC' 
 ]
 runs=np.array(runs)-1
-
-# Select target date and time (closest record will be plotted)
-# Format: 'YYYY-MM-DD HH:MM:SS'
-selected_date = '2018-01-02 00:00:00'
-
-# Select variable to plot: 'temp' or 'salt'
-plot_var = 'temp'
-# Plot currents (u, v vectors) as arrows
-plot_currents = True
 
 # Animation settings
 create_animation = True # False # True  # Set to True to create video animation
 
+# Select target date and time (closest record will be plotted)
+# Format: 'YYYY-MM-DD HH:MM:SS'
+selected_date = '2018-01-19 00:00:00'
+
+# Animation time period (None = use full overlapping range)
+# Format: 'YYYY-MM-DD HH:MM:SS' or None
+animation_start = '2018-04-28 00:00:00' # None
+animation_end   = '2018-04-28 12:00:00' # None
+animation_start = None
+animation_end   = None
+# Time step between frames: None = every available time step
+# Examples: '1D' (daily), '6h' (6-hourly), '3D' (every 3 days)
+animation_time_delta = '6h' # '3D' #'6h'
+
+# Select variable to plot: 'temp' or 'salt'
+plot_var = 'temp'
 # Velocity type to plot: 'uv' (3D u,v at selected layer), 'ubar' (depth-averaged), or 'both'
 velocity_type = 'uv'  # 'uv', 'ubar', or 'both'
-
 # Layer to plot for velocity_type='uv' (0=bottom, 74=surface for 75 vertical levels)
 velocity_layer = 74
-
 # quiver stride: plot one arrow every N grid points
 quiver_stride = 10
-
 # quiver stride for ERA5 wind vectors
 wind_quiver_stride = 15
-
 # Maximum latitude of the plot (degrees, e.g. -45 to cut off at 45°S)
-plot_max_lat = -50
+plot_max_lat = -45 # -50
 
 # Animation settings
 animation_fps = 5  # frames per second
 animation_interval = 200  # milliseconds between frames
-# Animation time period (None = use full overlapping range)
-# Format: 'YYYY-MM-DD HH:MM:SS' or None
-animation_start = '2018-01-02 00:00:00' # None
-animation_end   = '2018-01-02 00:00:00' # None
-animation_start = None
-animation_end   = None
-# Time step between frames: None = every available time step
-# Examples: '1D' (daily), '6H' (6-hourly), '3D' (every 3 days)
-animation_time_delta = '6H'
 
+# Plot currents (u, v vectors) as arrows
+plot_currents = True
 # Plot ERA5 10m wind vectors as black arrows
 plot_winds = False
 # Plot ROMS wind stress (sustr/svstr) as red arrows
-plot_wind_stress = True
+plot_wind_stress = False
 # Plot neXtSIM forcing wind stress as green arrows
 plot_nextsim_stress = False
+# Plot ERA5 mean sea level pressure as solid black contour lines (hPa)
+plot_msl = False
+# MSL contour interval in hPa (None = automatic ~10 levels)
+msl_contour_interval = 10
+
+# Plot contour lines of the plotted variable (plot_var) on top of the pcolormesh
+plot_var_contours = False
+# Contour level(s) for plot_var: single value, list/array of values, or None for automatic levels
+var_contour_levels = [-1,0,1]
+# Color of the plot_var contour lines
+var_contour_color = 'w'
+# Add inline value labels to the plot_var contours
+var_contour_labels = True
+
+# Method to draw the plot_var/diff fields: 'pcolormesh' (continuous) or 'contourf' (filled, binned) -
+# useful to check whether apparent artifacts (e.g. many contour rings) reflect real small-scale structure
+plot_style = 'pcolormesh'  # 'pcolormesh' or 'contourf'
+# Number of fill levels when plot_style='contourf'
+contourf_levels = 20
 
 ###########################################################################################################
 # Paths
@@ -83,13 +105,15 @@ path_era5='/oscar/data/deeps/private/chorvat/data/ERA5/proc/'
 # file ERA5_u10_y2019.nc
 uera5prefix='ERA5_u10_y'
 vera5prefix='ERA5_v10_y'
+# file ERA5_msl_y2019.nc, variable msl (Pa)
+mslera5prefix='ERA5_msl_y'
 
 # Variable-specific settings
 var_settings = {
     'temp': {
         'long_name': 'Temperature',
         'units': '°C',
-        'cmap': cmocean.cm.thermal,
+        'cmap': cmocean.cm.balance,
     },
     'salt': {
         'long_name': 'Salinity',
@@ -282,6 +306,37 @@ if plot_nextsim_stress:
             sv_raw = nxt_v_ds['svstr'].isel(sms_time=nxt_tidx).values
             nextsim_stress['sustr'], nextsim_stress['svstr'] = interp_to_rho(su_raw, sv_raw)
 
+# Load ERA5 mean sea level pressure (same time selection as wind vectors)
+era5_msl = {}
+if plot_msl:
+    years_needed = set()
+    if not create_animation:
+        years_needed.add(pd.to_datetime(selected_date).year)
+    else:
+        for t in common_times:
+            years_needed.add(pd.Timestamp(t).year)
+    msl_list = []
+    for yr in sorted(years_needed):
+        mf = f"{path_era5}{mslera5prefix}{yr}.nc"
+        if os.path.isfile(mf):
+            msl_list.append(xr.open_dataset(mf, decode_times=True))
+        else:
+            print(f"ERA5 msl file not found for year {yr}, disabling msl plot")
+            plot_msl = False
+            break
+    if plot_msl and msl_list:
+        era5_msl_ds = xr.concat(msl_list, dim='time') if len(msl_list) > 1 else msl_list[0]
+        msl_lon2d, msl_lat2d = np.meshgrid(era5_msl_ds['longitude'].values, era5_msl_ds['latitude'].values)
+        msl_times = pd.to_datetime(era5_msl_ds['time'].values)
+        era5_msl['lon2d'] = msl_lon2d
+        era5_msl['lat2d'] = msl_lat2d
+        era5_msl['ds'] = era5_msl_ds
+        era5_msl['times'] = msl_times
+        if not create_animation:
+            target = pd.to_datetime(selected_date)
+            msl_tidx = int(np.abs((msl_times - target).total_seconds()).argmin())
+            era5_msl['msl'] = era5_msl_ds['msl'].isel(time=msl_tidx).values / 100.0  # Pa -> hPa
+
 settings = var_settings[plot_var]
 
 # Generate velocity suffix for filenames
@@ -316,6 +371,39 @@ def plot_velocity_vectors(ax, lon, lat, expt, quiver_stride_val):
         ax.quiverkey(q, 0.5, -0.95, 1.0, '1 m/s', labelpos='E', coordinates='axes', color='black')
         return q
     return None
+
+# Helper function to plot mean sea level pressure as solid contour lines (hPa)
+def plot_msl_contours(ax, msl_data, lon2d, lat2d, levels=None, label=True):
+    """Plot MSL contours on ax; returns (ContourSet, label texts) so callers can remove them."""
+    if levels is None:
+        if msl_contour_interval is not None:
+            lo = np.floor(np.nanmin(msl_data) / msl_contour_interval) * msl_contour_interval
+            hi = np.ceil(np.nanmax(msl_data) / msl_contour_interval) * msl_contour_interval
+            levels = np.arange(lo, hi + msl_contour_interval, msl_contour_interval)
+        else:
+            levels = 10
+    cs = ax.contour(lon2d, lat2d, msl_data, levels=levels, colors='k',
+                     linewidths=0.8, transform=ccrs.PlateCarree(), zorder=5)
+    clabels = ax.clabel(cs, inline=True, fontsize=7, fmt='%d') if label else []
+    return cs, clabels
+
+# Helper function to plot contour lines of the plotted variable (plot_var)
+def plot_var_contour_lines(ax, data, lon2d, lat2d):
+    """Plot plot_var contours on ax; returns (ContourSet, label texts) so callers can remove them."""
+    cs = ax.contour(lon2d, lat2d, data, levels=var_contour_levels, colors=var_contour_color,
+                     linewidths=0.8, transform=ccrs.PlateCarree(), zorder=5)
+    clabels = ax.clabel(cs, inline=True, fontsize=7, fmt='%d') if var_contour_labels else []
+    return cs, clabels
+
+# Helper function to draw a field as pcolormesh or contourf, per plot_style
+def plot_field(ax, lon, lat, data, cmap, vmin, vmax, shading='auto', zorder=1):
+    """Draw data on ax; returns the mappable (QuadMesh or QuadContourSet) for colorbar use."""
+    if plot_style == 'contourf':
+        levels = np.linspace(vmin, vmax, contourf_levels + 1)
+        return ax.contourf(lon, lat, data, levels=levels, cmap=cmap, extend='both',
+                            transform=ccrs.PlateCarree(), zorder=zorder)
+    return ax.pcolormesh(lon, lat, data, cmap=cmap, vmin=-5, vmax=5,
+                          transform=ccrs.PlateCarree(), shading=shading, zorder=zorder)
 
 # Static plot (single frame)
 
@@ -353,9 +441,11 @@ if not create_animation:
         s = quiver_stride
         for i, expt in enumerate(expt_list):
             data = get_values(var_dict[expt])
-            im = axs[i].pcolormesh(lon_rho, lat_rho, data,
-                                   cmap=settings['cmap'], vmin=vmin, vmax=vmax,
-                                   transform=ccrs.PlateCarree(), shading='auto', zorder=1)
+            im = plot_field(axs[i], lon_rho, lat_rho, data, settings['cmap'], vmin, vmax)
+
+            if plot_var_contours:
+                plot_var_contour_lines(axs[i], data, lon_rho, lat_rho)
+
             add_features(axs[i])
             if plot_currents:
                 plot_velocity_vectors(axs[i], lon_rho, lat_rho, expt, quiver_stride)
@@ -369,6 +459,8 @@ if not create_animation:
                 if i == 0:
                     axs[i].quiverkey(qw, 0.85, -0.1, 10, '10 m/s wind',
                                      labelpos='E', coordinates='axes', color='black')
+            if plot_msl and era5_msl:
+                plot_msl_contours(axs[i], era5_msl['msl'], era5_msl['lon2d'], era5_msl['lat2d'])
             if plot_wind_stress and expt in sustr_dict:
                 qs = axs[i].quiver(
                     lon_rho[::s, ::s], lat_rho[::s, ::s],
@@ -395,19 +487,17 @@ if not create_animation:
         # Plot difference if we have at least 2 experiments
         var_diff = None
         if len(expt_list) >= 2:
-            var_diff = var_dict[expt_list[1]] - var_dict[expt_list[0]]
+            var_diff = var_dict[expt_list[0]] - var_dict[expt_list[1]]
             var_diff_values = get_values(var_diff)
             diff_max = np.nanmax(np.abs(var_diff_values))
-            im_diff = axs[len(expt_list)].pcolormesh(
-                lon_rho, lat_rho, var_diff_values,
-                cmap=cmocean.cm.balance, vmin=-diff_max, vmax=diff_max,
-                transform=ccrs.PlateCarree(), shading='auto', zorder=1)
+            im_diff = plot_field(axs[len(expt_list)], lon_rho, lat_rho, var_diff_values,
+                                 cmocean.cm.balance, -diff_max, diff_max)
             add_features(axs[len(expt_list)])
             if plot_currents:
                 # plot difference vectors (u2-u1, v2-v1)
                 if velocity_type == 'ubar' and expt_list[1] in ubar_dict and expt_list[0] in ubar_dict:
-                    du = ubar_dict[expt_list[1]][::s, ::s] - ubar_dict[expt_list[0]][::s, ::s]
-                    dv = vbar_dict[expt_list[1]][::s, ::s] - vbar_dict[expt_list[0]][::s, ::s]
+                    du = (ubar_dict[expt_list[0]] - ubar_dict[expt_list[1]])[::s, ::s]
+                    dv = (vbar_dict[expt_list[0]] - vbar_dict[expt_list[1]])[::s, ::s]
                 else:
                     u1, v1 = interp_to_rho(
                         roms_datasets[expt_list[1]]['u'].isel(ocean_time=time_idx_dict[expt_list[1]], s_rho=velocity_layer).values,
@@ -415,8 +505,8 @@ if not create_animation:
                     u0, v0 = interp_to_rho(
                         roms_datasets[expt_list[0]]['u'].isel(ocean_time=time_idx_dict[expt_list[0]], s_rho=velocity_layer).values,
                         roms_datasets[expt_list[0]]['v'].isel(ocean_time=time_idx_dict[expt_list[0]], s_rho=velocity_layer).values)
-                    du = u1[::s, ::s] - u0[::s, ::s]
-                    dv = v1[::s, ::s] - v0[::s, ::s]
+                    du = (u0 - u1)[::s, ::s]
+                    dv = (v0 - v1)[::s, ::s]
                 q_diff = axs[len(expt_list)].quiver(lon_rho[::s, ::s], lat_rho[::s, ::s], 
                                            du, dv,
                                            transform=ccrs.PlateCarree(), zorder=2,
@@ -429,9 +519,11 @@ if not create_animation:
                     era5_wind['u10'][::ws, ::ws], era5_wind['v10'][::ws, ::ws],
                     transform=ccrs.PlateCarree(), zorder=3,
                     scale=200, width=0.002, color='black', alpha=0.7)
+            if plot_msl and era5_msl:
+                plot_msl_contours(axs[len(expt_list)], era5_msl['msl'], era5_msl['lon2d'], era5_msl['lat2d'])
             if plot_wind_stress and expt_list[1] in sustr_dict and expt_list[0] in sustr_dict:
-                dsu = sustr_dict[expt_list[1]][::s, ::s] - sustr_dict[expt_list[0]][::s, ::s]
-                dsv = svstr_dict[expt_list[1]][::s, ::s] - svstr_dict[expt_list[0]][::s, ::s]
+                dsu = (sustr_dict[expt_list[1]] - sustr_dict[expt_list[0]])[::s, ::s]
+                dsv = (svstr_dict[expt_list[1]] - svstr_dict[expt_list[0]])[::s, ::s]
                 axs[len(expt_list)].quiver(
                     lon_rho[::s, ::s], lat_rho[::s, ::s], dsu, dsv,
                     transform=ccrs.PlateCarree(), zorder=4,
@@ -446,7 +538,7 @@ if not create_animation:
                          label=f"{settings['long_name']} Difference ({settings['units']})",
                          orientation='horizontal', pad=0.05, shrink=0.8)
             axs[len(expt_list)].set_title(
-                f"Net {settings['long_name']} Difference\n({expt_list[1]} - {expt_list[0]})"
+                f"Net {settings['long_name']} Difference\n({expt_list[0]} - {expt_list[1]})"
             )
 
         # compute mean difference and include in suptitle
@@ -463,7 +555,7 @@ if not create_animation:
         os.makedirs(out_dir, exist_ok=True)
         # display save path and filename
         date_str = pd.Timestamp(closest_time_dict[expt_list[0]]).strftime('%Y%m%d_%H%M')
-        filename = f'surface_{plot_var}_s74_{velocity_suffix}_comparison_{date_str}.png'
+        filename = f'surface_{plot_var}_s74_{velocity_suffix}_{expt_list[0]}_comparison_{date_str}.png'
         print(f"Saving figure to: {os.path.join(out_dir, filename)}")
         fig.savefig(os.path.join(out_dir, filename), dpi=300, bbox_inches='tight')
     else:
@@ -496,7 +588,8 @@ else:
         
         data0 = roms_datasets[expt_list_full[0]][plot_var].isel(ocean_time=idx0, s_rho=74).values
         data1 = roms_datasets[expt_list_full[1]][plot_var].isel(ocean_time=idx1, s_rho=74).values
-        diff = data1 - data0
+        #diff = data1 - data0
+        diff = data0 - data1
         time_series_diff.append(np.nanmean(diff))
     
     time_series_diff = np.array(time_series_diff)
@@ -536,6 +629,10 @@ else:
             v_raw = roms_datasets[expt]['v'].isel(ocean_time=time_idx, s_rho=layer).values
             return interp_to_rho(u_raw, v_raw)
 
+    def to_display_vectors(lon, lat, u, v):
+        """Rotate geographic (east/north) vectors into the map projection; set_UVC bypasses the automatic transform ax.quiver() applies on creation."""
+        return projection.transform_vectors(ccrs.PlateCarree(), lon, lat, u, v)
+
     s = quiver_stride
 
     # --- Draw initial frame (frame 0) once, including colorbars ---
@@ -543,34 +640,38 @@ else:
     idx1_init = time_indices[expt_list_full[1]][0]
     data0_init = roms_datasets[expt_list_full[0]][plot_var].isel(ocean_time=idx0_init, s_rho=74).values
     data1_init = roms_datasets[expt_list_full[1]][plot_var].isel(ocean_time=idx1_init, s_rho=74).values
-    diff_init  = data1_init - data0_init
+    diff_init  = data0_init - data1_init
 
     u0_init, v0_init = get_velocity_vectors(expt_list_full[0], idx0_init)
     u1_init, v1_init = get_velocity_vectors(expt_list_full[1], idx1_init)
 
-    im1 = ax1.pcolormesh(lon_rho, lat_rho, data0_init,
-                         cmap=settings['cmap'], vmin=vmin_global, vmax=vmax_global,
-                         transform=ccrs.PlateCarree(), shading='nearest', zorder=1)
+    im1 = plot_field(ax1, lon_rho, lat_rho, data0_init, settings['cmap'], -2, 5, shading='nearest')
     add_features(ax1)
     ax1.set_title(f"{expt_list_full[0]}")
     plt.colorbar(im1, ax=ax1, label=f"{settings['long_name']} ({settings['units']})",
                  orientation='vertical', pad=0.05, shrink=0.8)
 
-    im2 = ax2.pcolormesh(lon_rho, lat_rho, data1_init,
-                         cmap=settings['cmap'], vmin=vmin_global, vmax=vmax_global,
-                         transform=ccrs.PlateCarree(), shading='nearest', zorder=1)
+    im2 = plot_field(ax2, lon_rho, lat_rho, data1_init, settings['cmap'], -2, 5, shading='nearest')
     add_features(ax2)
     ax2.set_title(f"{expt_list_full[1]}")
     plt.colorbar(im2, ax=ax2, label=f"{settings['long_name']} ({settings['units']})",
                  orientation='vertical', pad=0.05, shrink=0.8)
 
-    im3 = ax3.pcolormesh(lon_rho, lat_rho, diff_init,
-                         cmap=cmocean.cm.balance, vmin=-diff_max_global, vmax=diff_max_global,
-                         transform=ccrs.PlateCarree(), shading='nearest', zorder=1)
+    if plot_var_contours:
+        var_contours = {
+            'ax1': plot_var_contour_lines(ax1, data0_init, lon_rho, lat_rho),
+            'ax2': plot_var_contour_lines(ax2, data1_init, lon_rho, lat_rho),
+        }
+
+    im3 = plot_field(ax3, lon_rho, lat_rho, diff_init, cmocean.cm.balance,
+                     -diff_max_global, diff_max_global, shading='nearest')
     add_features(ax3)
-    ax3.set_title(f"Diff.\n({expt_list_full[1]}\n- {expt_list_full[0]})", fontsize=8)
+    ax3.set_title(f"Diff.\n({expt_list_full[0]}\n- {expt_list_full[1]})", fontsize=8)
     plt.colorbar(im3, ax=ax3, label=f"Difference ({settings['units']})",
                  orientation='vertical', pad=0.05, shrink=0.8)
+
+    # mutable handles so animate() can replace contourf artists (they can't be updated in place)
+    im_handles = {'im1': im1, 'im2': im2, 'im3': im3}
 
     if plot_currents:
         q1 = ax1.quiver(lon_rho[::s, ::s], lat_rho[::s, ::s],
@@ -582,7 +683,7 @@ else:
                         transform=ccrs.PlateCarree(), zorder=2,
                         scale=50, width=0.003, color='white', alpha=0.6)
         q3 = ax3.quiver(lon_rho[::s, ::s], lat_rho[::s, ::s],
-                        (u1_init - u0_init)[::s, ::s], (v1_init - v0_init)[::s, ::s],
+                        (u0_init - u1_init)[::s, ::s], (v0_init - v1_init)[::s, ::s],
                         transform=ccrs.PlateCarree(), zorder=2,
                         scale=50, width=0.003, color='white', alpha=0.6)
 
@@ -643,6 +744,23 @@ else:
         ax1.quiverkey(qw1, 0.85, -0.1, 10, '10 m/s wind', labelpos='E',
                       coordinates='axes', color='black')
 
+    if plot_msl and era5_msl:
+        msl_frame_tidx = np.array([
+            int(np.abs((era5_msl['times'] - pd.Timestamp(t)).total_seconds()).argmin())
+            for t in common_times
+        ])
+        msl_all_init = era5_msl['ds']['msl'].isel(time=msl_frame_tidx).values / 100.0
+        if msl_contour_interval is not None:
+            _msl_lo = np.floor(np.nanmin(msl_all_init) / msl_contour_interval) * msl_contour_interval
+            _msl_hi = np.ceil(np.nanmax(msl_all_init) / msl_contour_interval) * msl_contour_interval
+            msl_levels = np.arange(_msl_lo, _msl_hi + msl_contour_interval, msl_contour_interval)
+        else:
+            msl_levels = 10
+        msl_contours = {
+            'ax1': plot_msl_contours(ax1, msl_all_init[0], era5_msl['lon2d'], era5_msl['lat2d'], levels=msl_levels),
+            'ax2': plot_msl_contours(ax2, msl_all_init[0], era5_msl['lon2d'], era5_msl['lat2d'], levels=msl_levels),
+        }
+
     # Time series: drawn once, only the dot is updated each frame
     ax_ts.plot(common_times, time_series_diff, 'b-', linewidth=2, label='Mean Difference')
     ax_ts.axhline(y=0, color='k', linestyle='--', alpha=0.3)
@@ -663,25 +781,55 @@ else:
 
         data0 = roms_datasets[expt_list_full[0]][plot_var].isel(ocean_time=idx0, s_rho=74).values
         data1 = roms_datasets[expt_list_full[1]][plot_var].isel(ocean_time=idx1, s_rho=74).values
-        diff  = data1 - data0
+        #diff  = data1 - data0
+        diff  = data0 - data1
 
-        im1.set_array(data0.ravel())
-        im2.set_array(data1.ravel())
-        im3.set_array(diff.ravel())
+        if plot_style == 'contourf':
+            # contourf artists have no set_array equivalent, so remove and redraw each frame
+            im_handles['im1'].remove()
+            im_handles['im2'].remove()
+            im_handles['im3'].remove()
+            im_handles['im1'] = plot_field(ax1, lon_rho, lat_rho, data0, settings['cmap'], -2, 5)
+            im_handles['im2'] = plot_field(ax2, lon_rho, lat_rho, data1, settings['cmap'], -2, 5)
+            im_handles['im3'] = plot_field(ax3, lon_rho, lat_rho, diff, cmocean.cm.balance,
+                                           -diff_max_global, diff_max_global)
+        else:
+            im_handles['im1'].set_array(data0.ravel())
+            im_handles['im2'].set_array(data1.ravel())
+            im_handles['im3'].set_array(diff.ravel())
+
+        if plot_var_contours:
+            for key, ax_m, data_now in (('ax1', ax1, data0), ('ax2', ax2, data1)):
+                cs_old, _ = var_contours[key]
+                cs_old.remove()  # also removes its clabel texts internally
+                var_contours[key] = plot_var_contour_lines(ax_m, data_now, lon_rho, lat_rho)
 
         if plot_currents:
             u0, v0 = get_velocity_vectors(expt_list_full[0], idx0)
             u1, v1 = get_velocity_vectors(expt_list_full[1], idx1)
-            q1.set_UVC(u0[::s, ::s], v0[::s, ::s])
-            q2.set_UVC(u1[::s, ::s], v1[::s, ::s])
-            q3.set_UVC((u1 - u0)[::s, ::s], (v1 - v0)[::s, ::s])
+            u0d, v0d = to_display_vectors(lon_rho[::s, ::s], lat_rho[::s, ::s], u0[::s, ::s], v0[::s, ::s])
+            u1d, v1d = to_display_vectors(lon_rho[::s, ::s], lat_rho[::s, ::s], u1[::s, ::s], v1[::s, ::s])
+            dud, dvd = to_display_vectors(lon_rho[::s, ::s], lat_rho[::s, ::s], (u0 - u1)[::s, ::s], (v0 - v1)[::s, ::s])
+            q1.set_UVC(u0d, v0d)
+            q2.set_UVC(u1d, v1d)
+            q3.set_UVC(dud, dvd)
 
         if plot_winds and era5_wind:
             et = int(era5_frame_tidx[frame])
             u10 = era5_wind['u_ds']['u10'].isel(time=et).values
             v10 = era5_wind['v_ds']['v10'].isel(time=et).values
-            qw1.set_UVC(u10[::ws, ::ws], v10[::ws, ::ws])
-            qw2.set_UVC(u10[::ws, ::ws], v10[::ws, ::ws])
+            u10d, v10d = to_display_vectors(era5_wind['lon2d'][::ws, ::ws], era5_wind['lat2d'][::ws, ::ws],
+                                             u10[::ws, ::ws], v10[::ws, ::ws])
+            qw1.set_UVC(u10d, v10d)
+            qw2.set_UVC(u10d, v10d)
+
+        if plot_msl and era5_msl:
+            mt = int(msl_frame_tidx[frame])
+            msl_frame = era5_msl['ds']['msl'].isel(time=mt).values / 100.0
+            for key, ax_m in (('ax1', ax1), ('ax2', ax2)):
+                cs_old, _ = msl_contours[key]
+                cs_old.remove()  # also removes its clabel texts internally
+                msl_contours[key] = plot_msl_contours(ax_m, msl_frame, era5_msl['lon2d'], era5_msl['lat2d'], levels=msl_levels)
 
         if plot_wind_stress:
             su0, sv0 = interp_to_rho(
@@ -690,22 +838,25 @@ else:
             su1, sv1 = interp_to_rho(
                 roms_datasets[expt_list_full[1]]['sustr'].isel(ocean_time=idx1).values,
                 roms_datasets[expt_list_full[1]]['svstr'].isel(ocean_time=idx1).values)
-            qs1.set_UVC(su0[::s, ::s], sv0[::s, ::s])
-            qs2.set_UVC(su1[::s, ::s], sv1[::s, ::s])
+            su0d, sv0d = to_display_vectors(lon_rho[::s, ::s], lat_rho[::s, ::s], su0[::s, ::s], sv0[::s, ::s])
+            su1d, sv1d = to_display_vectors(lon_rho[::s, ::s], lat_rho[::s, ::s], su1[::s, ::s], sv1[::s, ::s])
+            qs1.set_UVC(su0d, sv0d)
+            qs2.set_UVC(su1d, sv1d)
 
         if plot_nextsim_stress and nextsim_stress:
             nt = int(nxt_frame_tidx[frame])
             snu, snv = interp_to_rho(
                 nextsim_stress['u_ds']['sustr'].isel(sms_time=nt).values,
                 nextsim_stress['v_ds']['svstr'].isel(sms_time=nt).values)
-            qn1.set_UVC(snu[::s, ::s], snv[::s, ::s])
-            qn2.set_UVC(snu[::s, ::s], snv[::s, ::s])
+            snud, snvd = to_display_vectors(lon_rho[::s, ::s], lat_rho[::s, ::s], snu[::s, ::s], snv[::s, ::s])
+            qn1.set_UVC(snud, snvd)
+            qn2.set_UVC(snud, snvd)
 
         ts_dot.set_data([common_times[frame]], [time_series_diff[frame]])
         anim_title.set_text(
             f"Surface {settings['long_name']} Animation - {common_times[frame]}")
 
-        return [im1, im2, im3, ts_dot]
+        return list(im_handles.values()) + [ts_dot]
 
     anim = FuncAnimation(fig, animate, frames=len(common_times),
                          interval=animation_interval, blit=False, repeat=True)
@@ -716,7 +867,7 @@ else:
     
     date_start = pd.Timestamp(common_times[0]).strftime('%Y%m%d')
     date_end   = pd.Timestamp(common_times[-1]).strftime('%Y%m%d')
-    figname = os.path.join(out_dir, f"surface_{plot_var}_s74_{velocity_suffix}_animation_{date_start}_{date_end}.mp4")
+    figname = os.path.join(out_dir, f"surface_{plot_var}_s74_{velocity_suffix}_{expt_list_full[0]}_animation_{date_start}_{date_end}.mp4")
     print(f"Creating animation: {figname}")
     FFwriter = animation.FFMpegWriter(fps=animation_fps)
     anim.save(figname, writer=FFwriter, dpi=150)

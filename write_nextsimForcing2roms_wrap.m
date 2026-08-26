@@ -117,8 +117,8 @@ mfilename='write_nextsimForcing2roms.m';
 path_frc='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/input/forcing_26km/'; 
 
 % Run year by year
-StrDay    = datenum(2018,1,1); % '01-Jan-2017'); 
-EndDay    = datenum(2018,12,31); 
+StrDay    = datenum(2018,1,1); % always start on the 01-Jan  
+EndDay    = datenum(2018,1,31); 
 
 % Base date for ROMS forcing files: "days since 2013-01-01 00:00:00".
 mybasedate = datenum(2013,1,1,0,0,0); % epoch
@@ -139,11 +139,11 @@ Unlimited = true;                       % time dimension is umlimited in
 doFields = [5 6 7 9 13 14 15 16]; % bulk formula process atm fields below
 doFields = [1 3 4 5 19 20]; % net fluxes 
 %doFields = [18]; % precip = rain + snow
-%doFields = [1 2 4 5]; 
-doFields = [5]; 
-%doFields = [1]; % fix edges, use 1 only for winds
+doFields = [4 5]; 
+doFields = [3]; 
+%doFields = [19]; % use 1 only for winds
 
-create_new_file=false;
+create_new_file= true; %true; % false;
 
 net_lwrad =0;
 corr_swrad=0;
@@ -176,7 +176,8 @@ F( 2).scale  = 1.0;
 F( 3).Vname  = {'shflux', 'null'};
 F( 3).Tname  = {'shf_time', 'time'};
 F( 3).input  = 'Moorings_';
-F( 3).output = 'roms_frc_shflux_nextsim_';
+%F( 3).output = 'roms_frc_shflux_nextsim_';
+F( 3).output = 'roms_frc_shflux_nonice_nextsim_';
 F( 3).scale  = 1.0;
 
 F( 4).Vname  = {'swflux', 'null'};
@@ -189,8 +190,8 @@ F( 4).scale  = 1.0;
 F( 5).Vname  = {'swrad', 'null'};
 F( 5).Tname  = {'srf_time',  'time'};
 F( 5).input  = 'Moorings_';
-F( 5).output = 'roms_frc_swrad_nextsim_';
-%F( 5).output = 'roms_frc_swrad_ice_nextsim_';
+%F( 5).output = 'roms_frc_swrad_nextsim_';
+F( 5).output = 'roms_frc_swrad_ice_nextsim_';
 F( 5).scale  = 1.0;
 
 F( 6).Vname  = {'Uwind', 'u10'};
@@ -307,13 +308,15 @@ end
 F(19).Vname  = {'SST', 'sst'};
 F(19).Tname  = {'sst_time', 'time'};
 F(19).input  = 'Moorings_';
-F(19).output = 'roms_frc_sst_nextsim_';
+%F(19).output = 'roms_frc_sst_nextsim_';
+F(19).output = 'roms_frc_sst_bsose_';
 F(19).scale  = 1.0;
 
 F(20).Vname  = {'dQdSST', 'null'};
 F(20).Tname  = {'sst_time', 'time'};
 F(20).input  = 'Moorings_';
-F(20).output = 'roms_frc_dqsst_nextsim_';
+%F(20).output = 'roms_frc_dqsst_nextsim_';
+F(20).output = 'roms_frc_dqsst_era5_nextsim_';
 F(20).scale  = 1.0;
 
 %--------------------------------------------------------------------------
@@ -378,7 +381,8 @@ if create_new_file
 
   % Create forcing NetCDF files.
   for n = doFields,
-  
+
+
     ncname = strcat(path_frc,char(F(n).output),yearstr,'.nc'); % output filename 
     Vname  = char(F(n).Vname{1}); % var roms name: sustr
     Tname  = char(F(n).Tname{1}); % var time roms name: sms_time
@@ -699,6 +703,26 @@ disp(blanks(1));
 
 for n = doFields,
 
+  % loading ERA5 and BSOSE lon lat if dQdSST  
+  if strcmp(F(n).output,'roms_frc_dqsst_era5_nextsim_') || strcmp(F(n).output,'roms_frc_sst_bsose_');
+
+    % Source forcing file lon and lat
+    path_era5='/oscar/data/deeps/private/chorvat/data/ERA5/proc/';
+    era5_nc=[path_era5,'ERA5_u10_y2018.nc'];
+    time_era5=double(ncread(era5_nc,'time'))./24+datenum(1900,1,1); % hours since 1900-01-01 00:00:00.0
+    lon_era5=double(ncread(era5_nc,'longitude')); lon_era5(end)=360;
+    lat_era5=double(ncread(era5_nc,'latitude'));
+    [lon_era5m,lat_era5m]=meshgrid(lon_era5,lat_era5);
+
+    bsose_nc='/oscar/data/deeps/private/chorvat/data/BSOSE/proc/3m/BSOSE_I139_2013to2021_5dy_3m.nc';
+    time_bsose=ncread(bsose_nc,'time')./24+datenum(1950,1,1); % hours since 1950-01-01 00:00:00
+    lon_bsose=double(ncread(bsose_nc,'longitude'));
+    lat_bsose=double(ncread(bsose_nc,'latitude'));
+    [lon_bsosem,lat_bsosem]=meshgrid(lon_bsose,lat_bsose);
+    
+  end
+
+
   year  = StrYear;
 
   while (year <= EndYear)
@@ -733,11 +757,19 @@ for n = doFields,
     [dif StrRec]=nanmin(abs(StrDay-(epoch+time)));
     [dif EndRec]=nanmin(abs(EndDay-(epoch+time)));
 
+    switch Vroms
+      case 'SST'
+      Records=[StrRec,EndRec];
+      case 'dQdSST'
+      Records=[StrRec,EndRec];
+      otherwise
+      Records=StrRec:EndRec;
+    end
 
 % Read and write forcing fields. The forcing field are scaled to ROMS
 % units.
 
-    for Rec=StrRec:EndRec,
+    for Rec=Records,
 
       MyRec(n) = MyRec(n) + 1;
 
@@ -778,72 +810,244 @@ for n = doFields,
           field = (fwflux) ./ 1000; % dividing by rho air (1000 kg/m3) and *-1 to make it upward           
 
         case 'shflux'   
-	  display(['net heat flux using net shortwave (solar) + non solar = longwave+sensible+latent+ice heat fluxes'])
-          %sensbl = nc_read(InpFile, 'hfss' , Rec);  % sensible
-          %latent = nc_read(InpFile, 'hfsl', Rec);   % latent
-          %nlwrad = nc_read(InpFile, 'rls', Rec);    % net longwave
-          nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
-          %field = (sensbl+latent+nlwrad+nswrad) .* -1;
 
-          %swrad = nc_read(InpFile, 'ssrd', Rec);    % downward shortwave 
-          nonsol = nc_read(InpFile, 'rsnos', Rec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
-          field = -nswrad+nonsol;
+	  if strcmp(F(n).output,'roms_frc_shflux_nonice_nextsim_');
+
+	    display(['net heat flux using net shortwave (solar) + longwave + sensible + latent'])
+            sensbl = nc_read(InpFile, 'hfss' , Rec);  % sensible
+            latent = nc_read(InpFile, 'hfsl', Rec);   % latent
+            nlwrad = nc_read(InpFile, 'rls', Rec);    % net longwave
+            nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
+            field = (sensbl+latent+nlwrad+nswrad) .* -1;
+
+	  elseif strcmp(F(n).output,'roms_frc_shflux_nextsim_');
+
+	    display(['net heat flux using net shortwave (solar) + non solar = longwave+sensible+latent+ice heat fluxes'])
+            %swrad = nc_read(InpFile, 'ssrd', Rec);    % downward shortwave 
+            nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
+            nonsol = nc_read(InpFile, 'rsnos', Rec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
+            field = -nswrad+nonsol;
+
+	  end
           %data=field; figure; hold on; pcolor(data); shading flat; colorbar;
 	  %return
 
+
+        case 'SST'  
+
+          if strcmp(F(n).output,'roms_frc_sst_bsose_');
+
+	    nt=2;
+		
+            if Rec==StrRec;
+              inidate = epoch+time(StrRec);
+              findate = epoch+time(round((EndRec-StrRec)/nt));
+
+	    else%if Rec==EndRec;
+
+              frc_time = time(round((EndRec-StrRec)/nt)) - ref_time;
+              inidate = epoch+time(round((EndRec-StrRec)/nt));
+              findate = epoch+time(EndRec);
+
+              mydate = datestr(epoch+time(round((EndRec-StrRec)/nt)));
+              disp(['** Processing: ', Vroms, '  for  ',mydate,' **']);
+
+	    end
+
+	    [dif ini_bso]=nanmin(abs(time_bsose-inidate));
+	    [dif fin_bso]=nanmin(abs(time_bsose-findate));
+
+	    % sst
+            vn='thetao'; data=double(ncread(bsose_nc,vn,[1 1 1 ini_bso],[Inf Inf Inf fin_bso-ini_bso+1])); data=squeeze(nanmean(data,4)); eval([vn,'_bsose=data;']);
+	    sst_era5=griddata(lon_bsose,lat_bsose,thetao_bsose',lon_era5,lat_era5')';
+	    field=sst_era5';
+	    
+	  else
+
+            if Rec==StrRec;
+	            
+	      nt=2;
+	      sst = nc_read(InpFile, 'sst');    
+	      %sst1=nanmean(sst,3);
+	      sst1=nanmean(sst(:,:,StrRec:round((EndRec-StrRec)/nt)),3);
+	      sst2=nanmean(sst(:,:,EndRec-round((EndRec-StrRec)/nt):end),3);
+
+	      %load rwb.mat
+              %dats='sst1'; eval(['data=',dats,';']); figure; hold on; pcolor(data); title(dats); shading flat; colorbar; colormap(rwb); %caxis([-100 100])
+              %dats='sst2'; eval(['data=',dats,';']); figure; hold on; pcolor(data); title(dats); shading flat; colorbar; colormap(rwb); %caxis([-100 100])
+              %return
+
+              field = sst1;
+
+	    else%if Rec==EndRec;
+
+              frc_time = time(round((EndRec-StrRec)/nt)) - ref_time;
+              mydate = datestr(epoch+time(round((EndRec-StrRec)/nt)));
+              disp(['** Processing: ', Vroms, '  for  ',mydate,' **']);
+              field = sst2;
+              %break
+
+	    end
+
+	  end
+
         case 'dQdSST'   
-	  nh=2;
-	  nt=2;
-          nswrad = -nc_read(InpFile, 'rss');
-	  nswrad1=nanmean(nswrad(:,:,StrRec:round((EndRec-StrRec)/nh)),3);
-	  nswrad2=nanmean(nswrad(:,:,EndRec-round((EndRec-StrRec)/nh):end),3);
-          nonsol = nc_read(InpFile, 'rsnos');    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
-	  nonsol1=nanmean(nonsol(:,:,StrRec:round((EndRec-StrRec)/nh)),3);
-	  nonsol2=nanmean(nonsol(:,:,EndRec-round((EndRec-StrRec)/nh):end),3);
-	  sst = nc_read(InpFile, 'sst');    
-	  sst1=nanmean(sst(:,:,StrRec:round((EndRec-StrRec)/nt)),3);
-	  sst2=nanmean(sst(:,:,EndRec-round((EndRec-StrRec)/nt):end),3);
 
-          %swrad = nc_read(InpFile, 'ssrd', StrRec);    % downward shortwave 
-          %nswrad2 = -nc_read(InpFile, 'rss', EndRec);    % downward shortwave 
-          %nonsol2 = nc_read(InpFile, 'rsnos', EndRec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
+          if strcmp(F(n).output,'roms_frc_dqsst_era5_nextsim_');
 
-          %sst2 = nc_read(InpFile, 'sst', EndRec); 
+%get nextsim/bsose sst and interp to era5 lon lat
+%get era5 time, and get fields at selected times and compute mean
+%then interpolate to roms outside the switch/case statement
 
-	  dQ = ((nswrad1+nonsol1)-(nswrad2+nonsol2));
-          dSST=sst1-sst2;
-          dSST(abs(dSST) < 0.01) = NaN;
+	    nt=2;
+		
+            if Rec==StrRec;
+              inidate = epoch+time(StrRec);
+              findate = epoch+time(round((EndRec-StrRec)/nt));
 
-	  load rwb.mat
-          data=nswrad1+nonsol1; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
-          data=nswrad2+nonsol2; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
+	    else%if Rec==EndRec;
 
-          dats='dQ'; eval(['data=',dats,';']); figure; hold on; pcolor(data); title(dats); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
+              frc_time = time(round((EndRec-StrRec)/nt)) - ref_time;
+              inidate = epoch+time(round((EndRec-StrRec)/nt));
+              findate = epoch+time(EndRec);
 
-          dQdSST = dQ ./ nanmin(dSST(:));
+              mydate = datestr(epoch+time(round((EndRec-StrRec)/nt)));
+              disp(['** Processing: ', Vroms, '  for  ',mydate,' **']);
 
-          data=sst1; figure; hold on; pcolor(data); shading flat; colorbar; %caxis([-400 400]); colormap(rwb)
-          data=sst2; figure; hold on; pcolor(data); shading flat; colorbar; %caxis([-400 400]); colormap(rwb)
-          data=dSST; figure; hold on; pcolor(data); shading flat; colorbar; %caxis([-400 400]); colormap(rwb)
-          data=dQdSST; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
-          return
-          %dQdSST(abs(dSST) < 0.01) = NaN;
-          %dQdSST = -abs(dQdSST);
+	    end
 
-          %data=dQ; figure; hold on; pcolor(data); shading flat; colorbar;
-          %data=dSST; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-0.01 0.01])
+	    [dif ini_bso]=nanmin(abs(time_bsose-inidate));
+	    [dif fin_bso]=nanmin(abs(time_bsose-findate));
 
-          field = dQdSST;
+	    % sst
+            vn='thetao'; data=double(ncread(bsose_nc,vn,[1 1 1 ini_bso],[Inf Inf Inf fin_bso-ini_bso+1])); data=squeeze(nanmean(data,4)); eval([vn,'_bsose=data;']);
+	    sst_era5=griddata(lon_bsose,lat_bsose,thetao_bsose',lon_era5,lat_era5')';
+            %dats='sst_era5'; eval(['data=',dats,';']); figure; hold on; pcolor(lon_era5,lat_era5,data'); title(dats); shading flat; colorbar; %caxis([-100 100])
 
-          Rec=EndRec-1;
+	    [dif ini_era5]=nanmin(abs(time_era5-inidate));
+	    [dif fin_era5]=nanmin(abs(time_era5-findate));
+
+	    % wspd
+            vn='u10'; data=double(ncread([path_era5,'ERA5_',vn,'_y',num2str(year),'.nc'],vn,[1 1 ini_era5],[Inf Inf fin_era5-ini_era5+1])); data=nanmean(data,3); eval([vn,'_era5=data;']);
+            vn='v10'; data=double(ncread([path_era5,'ERA5_',vn,'_y',num2str(year),'.nc'],vn,[1 1 ini_era5],[Inf Inf fin_era5-ini_era5+1])); data=nanmean(data,3); eval([vn,'_era5=data;']);
+	    wspd=sqrt(u10_era5.^2+v10_era5.^2);
+            %dats='wspd'; eval(['data=',dats,';']); figure; hold on; pcolor(lon_era5,lat_era5,data'); title(dats); shading flat; colorbar; %caxis([-100 100])
+            %return
+
+	    % air pressure, t2m and d2m
+            vn='msl'; data=double(ncread([path_era5,'ERA5_',vn,'_y',num2str(year),'.nc'],vn,[1 1 ini_era5],[Inf Inf fin_era5-ini_era5+1])); data=nanmean(data,3); eval([vn,'_era5=data./100;']);
+            %dats='msl_era5'; eval(['data=',dats,';']); figure; hold on; pcolor(lon_era5,lat_era5,data'); title(dats); shading flat; colorbar; %caxis([-100 100])
+
+            vn='d2m'; data=double(ncread([path_era5,'ERA5_',vn,'_y',num2str(year),'.nc'],vn,[1 1 ini_era5],[Inf Inf fin_era5-ini_era5+1])); data=nanmean(data,3); eval([vn,'_era5=data;']);
+            vn='t2m'; data=double(ncread([path_era5,'ERA5_',vn,'_y',num2str(year),'.nc'],vn,[1 1 ini_era5],[Inf Inf fin_era5-ini_era5+1])); data=nanmean(data,3); eval([vn,'_era5=data;']);
+            tdew  = d2m_era5;
+            tsur  = t2m_era5;
+            tsur  = tsur - 273.15;
+            tdew  = tdew - 273.15;
+            E     = 6.11 .* 10.0 .^ (7.5 .* tdew ./ (237.7 + tdew)); % dew point specific humidity
+            Es    = 6.11 .* 10.0 .^ (7.5 .* tsur ./ (237.7 + tsur)); % specific humidity
+            hum_era5 = 100.0 .* (E ./ Es);
+            hum_era5(hum_era5<0)=0;
+            hum_era5(hum_era5>100)=100;
+
+            airdens=air_dens(tsur,hum_era5,msl_era5);
+	    qsea=hum_era5.*qsat(tsur,msl_era5)./100;  % specific humidity
+	    dqdsst=get_dqdsst(sst_era5,tsur,airdens,wspd,qsea);
+
+            %dats='tsur'; eval(['data=',dats,';']); figure; hold on; pcolor(lon_era5,lat_era5,data'); title(dats); shading flat; colorbar; %caxis([-100 100])
+            %dats='tdew'; eval(['data=',dats,';']); figure; hold on; pcolor(lon_era5,lat_era5,data'); title(dats); shading flat; colorbar; %caxis([-100 100])
+            %dats='hum_era5'; eval(['data=',dats,';']); figure; hold on; pcolor(lon_era5,lat_era5,data'); title(dats); shading flat; colorbar; %caxis([-100 100])
+            %dats='airdens'; eval(['data=',dats,';']); figure; hold on; pcolor(lon_era5,lat_era5,data'); title(dats); shading flat; colorbar; %caxis([-100 100])
+            %dats='qsea'; eval(['data=',dats,';']); figure; hold on; pcolor(lon_era5,lat_era5,data'); title(dats); shading flat; colorbar; %caxis([-100 100])
+            %dats='dqdsst'; eval(['data=',dats,';']); figure; hold on; pcolor(lon_era5,lat_era5,data'); title(dats); shading flat; colorbar; %caxis([-100 100])
+
+	    field=dqdsst';
+
+	    %return
+
+          else
+
+            if Rec==StrRec;
+	            
+	      nt=2;
+	      sst = nc_read(InpFile, 'sst',1);    
+	      sst(:,:)=-30;
+              sst1=sst; sst2=sst;
+
+	      %load rwb.mat
+              dats='sst1'; eval(['data=',dats,';']); figure; hold on; pcolor(data); title(dats); shading flat; colorbar; colormap(rwb); %caxis([-100 100])
+              %dats='sst2'; eval(['data=',dats,';']); figure; hold on; pcolor(data); title(dats); shading flat; colorbar; colormap(rwb); %caxis([-100 100])
+              %return
+
+              field = sst1;
+
+	    else%if Rec==EndRec;
+
+              frc_time = time(round((EndRec-StrRec)/nt)) - ref_time;
+              mydate = datestr(epoch+time(round((EndRec-StrRec)/nt)));
+              disp(['** Processing: ', Vroms, '  for  ',mydate,' **']);
+              field = sst2;
+              %break
+
+	    end
+
+	  end % if strcmp(F(n).output,'roms_frc_dqsst_era5_nextsim_');
+
+
+        %case 'dQdSST'   
+	%  nh=2;
+	%  nt=2;
+        %  nswrad = -nc_read(InpFile, 'rss');
+	%  nswrad1=nanmean(nswrad(:,:,StrRec:round((EndRec-StrRec)/nh)),3);
+	%  nswrad2=nanmean(nswrad(:,:,EndRec-round((EndRec-StrRec)/nh):end),3);
+        %  nonsol = nc_read(InpFile, 'rsnos');    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
+	%  nonsol1=nanmean(nonsol(:,:,StrRec:round((EndRec-StrRec)/nh)),3);
+	%  nonsol2=nanmean(nonsol(:,:,EndRec-round((EndRec-StrRec)/nh):end),3);
+	%  sst = nc_read(InpFile, 'sst');    
+	%  sst1=nanmean(sst(:,:,StrRec:round((EndRec-StrRec)/nt)),3);
+	%  sst2=nanmean(sst(:,:,EndRec-round((EndRec-StrRec)/nt):end),3);
+
+        %  %swrad = nc_read(InpFile, 'ssrd', StrRec);    % downward shortwave 
+        %  %nswrad2 = -nc_read(InpFile, 'rss', EndRec);    % downward shortwave 
+        %  %nonsol2 = nc_read(InpFile, 'rsnos', EndRec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
+
+        %  %sst2 = nc_read(InpFile, 'sst', EndRec); 
+
+	%  dQ = ((nswrad1+nonsol1)-(nswrad2+nonsol2));
+        %  dSST=sst1-sst2;
+        %  dSST(abs(dSST) < 0.01) = NaN;
+
+	%  load rwb.mat
+        %  data=nswrad1+nonsol1; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
+        %  data=nswrad2+nonsol2; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
+
+        %  dats='dQ'; eval(['data=',dats,';']); figure; hold on; pcolor(data); title(dats); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
+
+        %  dQdSST = dQ ./ nanmin(dSST(:));
+
+        %  data=sst1; figure; hold on; pcolor(data); shading flat; colorbar; %caxis([-400 400]); colormap(rwb)
+        %  data=sst2; figure; hold on; pcolor(data); shading flat; colorbar; %caxis([-400 400]); colormap(rwb)
+        %  data=dSST; figure; hold on; pcolor(data); shading flat; colorbar; %caxis([-400 400]); colormap(rwb)
+        %  data=dQdSST; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-100 100]); colormap(rwb)
+        %  return
+        %  %dQdSST(abs(dSST) < 0.01) = NaN;
+        %  %dQdSST = -abs(dQdSST);
+
+        %  %data=dQ; figure; hold on; pcolor(data); shading flat; colorbar;
+        %  %data=dSST; figure; hold on; pcolor(data); shading flat; colorbar; caxis([-0.01 0.01])
+
+        %  field = dQdSST;
+
+        %  Rec=EndRec-1;
+	  
 
         case 'swrad'  
 	  %disp(['you must provide ROMS with both net shortwave and net heat flux, or net shortwave and activate #define BULK_FLUXES to have ROMS compute sensible and latent heat flux from marine boundary layer conditions, and add this to net radiation to get net heat flux.'])
 	  %disp(["we're providing the correct variable."])
-          %nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave under ice
-          %field = (nswrad) .* -1;
-          nswrad = nc_read(InpFile, 'ssrd', Rec);    % net shortwave under ice
-          field = (nswrad) .*1;
+          nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave under ice
+          field = (nswrad) .* -1;
+          %nswrad = nc_read(InpFile, 'ssrd', Rec);    % total shortwave 
+          %field = (nswrad) .*1;
 
         case 'sustr'  
 	  % extracting u and v to rotate velocities
@@ -852,8 +1056,10 @@ for n = doFields,
           fieldv = nc_read(InpFile, 'tauy', Rec);
 
         otherwise
+
           field = nc_read(InpFile, Vecmwf, Rec);
           field = field.*scale;
+
       end
 
       fieldfinal = field;
@@ -910,9 +1116,6 @@ for n = doFields,
 
 % Cutting data.
 
-      %fieldfinal=fieldfinal(ilona:flona,ilata:flata);
-      %fieldfinal=rot90(fieldfinal,rotk);
-      %fieldfinal=fliplr(fieldfinal);
       if n==1
         ROMS_lon = lon_u; 
         ROMS_lat = lat_u;
@@ -923,12 +1126,12 @@ for n = doFields,
         ROMS_lon = lon_mod; 
         ROMS_lat = lat_mod;
       end
-
       
       %fieldfinal = Fint(ROMS_lon',ROMS_lat');
 
       % interpolate and rotate u and v from polar steregraphic nextsim to mercator
       if n==1 || n==2
+	      
         % Step 1: rotate PS-grid vectors to true geographic (east/north) at source points
         % For EPSG 3031 (South Polar Stereo, central meridian = 0°), convergence angle = longitude
         gamma_south = reshape(lon_aviso(:), size(fieldu));
@@ -947,32 +1150,45 @@ for n = doFields,
         fieldu = u_at_u;
         fieldv = v_at_v;
         fieldfinal = fieldu;
-        
+      
+      elseif strcmp(F(n).output,'roms_frc_dqsst_era5_nextsim_') || strcmp(F(n).output,'roms_frc_sst_bsose_');
+
+        Fint = TriScatteredInterp(lon_era5m(:),lat_era5m(:),fieldfinal(:));  
+        fieldfinal = Fint(ROMS_lon',ROMS_lat');
+        fieldfinal(isnan(fieldfinal))=0;
 
       else
+
         Fint = TriScatteredInterp(lon_aviso(:),lat_aviso(:),fieldfinal(:));  
         fieldfinal = Fint(ROMS_lon',ROMS_lat');
         fieldfinal(isnan(fieldfinal))=0;
+
       end
 
       %fieldfinal=flipud(fliplr(fieldfinal));
+      %figure; hold on; imagesc(fieldfinal); shading flat; colorbar;
 
-      %figure; hold on;
-      %pcolor(fieldfinal); shading flat
-      %colorbar;
 
       % making the edges similar to the next inner row/column
+      %south edge
       fieldfinal(1,1:end)=fieldfinal(2,1:end);
-      fieldfinal(end,1:end)=fieldfinal(end-1,1:end);
+
+      % north edge
+      fieldfinal(end-2,1:end)=fieldfinal(end-3,1:end);
+      fieldfinal(end-1,1:end)=fieldfinal(end-3,1:end);
+      fieldfinal(end,1:end)=fieldfinal(end-3,1:end);
+
+      % west edge
       fieldfinal(1:end,1)=fieldfinal(1:end,2);
-      fieldfinal(1:end,end)=fieldfinal(1:end,end-1);
 
-      %figure; hold on;
-      %pcolor(fieldfinal); shading flat
-      %colorbar;
+      % east egde
+      fieldfinal(1:end,end-3)=fieldfinal(1:end,end-4);
+      fieldfinal(1:end,end-2)=fieldfinal(1:end,end-4);
+      fieldfinal(1:end,end-1)=fieldfinal(1:end,end-4);
+      fieldfinal(1:end,end)=fieldfinal(1:end,end-4);
+
+      %figure; hold on; imagesc(fieldfinal); shading flat; colorbar;
       %return
-
-
 
 
 % interpolating data if wind

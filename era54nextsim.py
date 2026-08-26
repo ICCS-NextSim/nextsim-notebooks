@@ -23,31 +23,32 @@ import os
 #plt.close('all')
 
 firstYear = 2014 # int(sys.argv[1])
-lastYear  = 2019 # int(sys.argv[2])
-firstYear = 2020 # int(sys.argv[1])
-lastYear  = 2024 # int(sys.argv[2])
+lastYear  = 2017 # int(sys.argv[2])
+
+#firstYear = 2018 # int(sys.argv[1])
+#lastYear  = 2018 # int(sys.argv[2])
 
 files_in=[
-#'d2m',
+'d2m',
 #'avg_sdlwrf',
 #'avg_sdswrf',
 #'msl',
 #'avg_tsrwe',
 #'avg_tprate',
 #'t2m', 
-'u10', 
+#'u10', 
 #'v10'
 ] 
 
 files_out=[
-#'d2m',
+'d2m',
 #'msdwlwrf',
 #'msdwswrf',
 #'msl',
 #'msr',
 #'mtpr',
 #'t2m',
-'u10',
+#'u10',
 #'v10',
 ]
 
