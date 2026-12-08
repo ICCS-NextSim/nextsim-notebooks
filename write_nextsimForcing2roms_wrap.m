@@ -109,6 +109,11 @@ close all
 % Path to downloaded ERA5 data files.
 Dir = fullfile('/oscar/data/deeps/private/chorvat/santanarc/n/southern/runs/26km_bbmGlorys_20130106/output/');
 Dir = fullfile('/oscar/data/deeps/private/chorvat/santanarc/n/southern/runs/26km_bbm4roms_20130106/output/');
+Dir = fullfile('/oscar/data/deeps/private/chorvat/santanarc/n/southern/runs/26km_bbm52km_20130106/output/');
+%Dir = fullfile('/oscar/data/deeps/private/chorvat/santanarc/n/southern/runs/26km_bbmCsens1e5_20130106/output/');
+%Dir = fullfile('/oscar/data/deeps/private/chorvat/santanarc/n/southern/runs/26km_evp4roms_20130106/output/');
+
+prefix='bbm52km_'
 
 % current script name
 mfilename='write_nextsimForcing2roms.m';
@@ -118,7 +123,9 @@ path_frc='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/input/
 
 % Run year by year
 StrDay    = datenum(2018,1,1); % always start on the 01-Jan  
-EndDay    = datenum(2018,1,31); 
+EndDay    = datenum(2018,12,31); 
+
+create_new_file= false; %true; % false;
 
 % Base date for ROMS forcing files: "days since 2013-01-01 00:00:00".
 mybasedate = datenum(2013,1,1,0,0,0); % epoch
@@ -140,10 +147,9 @@ doFields = [5 6 7 9 13 14 15 16]; % bulk formula process atm fields below
 doFields = [1 3 4 5 19 20]; % net fluxes 
 %doFields = [18]; % precip = rain + snow
 doFields = [4 5]; 
-doFields = [3]; 
-%doFields = [19]; % use 1 only for winds
+doFields = [1 3 4 5]; % use 1 only for winds, run with 2 to create file only
+doFields = [5]; 
 
-create_new_file= true; %true; % false;
 
 net_lwrad =0;
 corr_swrad=0;
@@ -177,7 +183,9 @@ F( 3).Vname  = {'shflux', 'null'};
 F( 3).Tname  = {'shf_time', 'time'};
 F( 3).input  = 'Moorings_';
 %F( 3).output = 'roms_frc_shflux_nextsim_';
-F( 3).output = 'roms_frc_shflux_nonice_nextsim_';
+%F( 3).output = 'roms_frc_shflux_nonice_nextsim_';
+F( 3).output = 'roms_frc_shflux_icefixeda1000_nextsim_';
+%F( 3).output = 'roms_frc_shflux_exCsens1e5_nextsim_';
 F( 3).scale  = 1.0;
 
 F( 4).Vname  = {'swflux', 'null'};
@@ -339,7 +347,7 @@ lati=min(lat_mod(:)); %-38;%.87989849066502;
 latf=max(lat_mod(:)); %-32.946064136149765;
 
 % Source forcing file lon and lat 
-aviso_file=[Dir,'Moorings_2013m01.nc'];
+aviso_file=[Dir,'Moorings_2018m01.nc'];
 aviso_nc=aviso_file;
 lon_aviso=double(ncread(aviso_nc,'longitude'));
 lat_aviso=double(ncread(aviso_nc,'latitude'));
@@ -383,7 +391,7 @@ if create_new_file
   for n = doFields,
 
 
-    ncname = strcat(path_frc,char(F(n).output),yearstr,'.nc'); % output filename 
+    ncname = strcat(path_frc,prefix,char(F(n).output),yearstr,'.nc'); % output filename 
     Vname  = char(F(n).Vname{1}); % var roms name: sustr
     Tname  = char(F(n).Tname{1}); % var time roms name: sms_time
   
@@ -736,9 +744,9 @@ for n = doFields,
     InpFile  = fullfile(Dir, strcat(char(F(n).input), yearstr, 'm',num2str(month,'%02d'),'.nc'));
 
     %OutFile = char(F(n).output);
-    OutFile = strcat(path_frc,char(F(n).output),num2str(year),'.nc'); % output filename
+    OutFile = strcat(path_frc,prefix,char(F(n).output),num2str(year),'.nc'); % output filename
     if n==1
-      OutFileV = strcat(path_frc,char(F(n+1).output),num2str(year),'.nc'); % output filename
+      OutFileV = strcat(path_frc,prefix,char(F(n+1).output),num2str(year),'.nc'); % output filename
     end 
     Troms   = char(F(n).Tname{1});
     Tecmwf  = char(F(n).Tname{2});
@@ -820,13 +828,35 @@ for n = doFields,
             nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
             field = (sensbl+latent+nlwrad+nswrad) .* -1;
 
-	  elseif strcmp(F(n).output,'roms_frc_shflux_nextsim_');
+	  elseif strcmp(F(n).output,'roms_frc_shflux_nextsim_') || strcmp(F(n).output,'roms_frc_shflux_exchange_nextsim_') || strcmp(F(n).output(1:23),'roms_frc_shflux_exCsens'); %1e4_nextsim_'); 
 
 	    display(['net heat flux using net shortwave (solar) + non solar = longwave+sensible+latent+ice heat fluxes'])
             %swrad = nc_read(InpFile, 'ssrd', Rec);    % downward shortwave 
             nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
             nonsol = nc_read(InpFile, 'rsnos', Rec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
             field = -nswrad+nonsol;
+
+	  elseif strcmp(F(n).output,'roms_frc_shflux_icefixeda1000_nextsim_');
+
+	    display(['net heat flux using net shortwave (solar) + longwave + sensible + latent + ice negative'])
+            sensbl = nc_read(InpFile, 'hfss' , Rec);  % sensible
+            latent = nc_read(InpFile, 'hfsl', Rec);   % latent
+            nlwrad = nc_read(InpFile, 'rls', Rec);    % net longwave
+            nswrad = nc_read(InpFile, 'rss', Rec);    % net shortwave upward
+            nonsol = nc_read(InpFile, 'rsnos', Rec);    % surface_net_downward_nonsolar_heatflux = longwave+sensible+latent+ice heat fluxes
+
+	    ice=nonsol-(sensbl+latent+nlwrad) .* -1;
+	    icen=ice; icen(icen>1E-3)=-1000;
+	    id=find(icen<-0.1 & icen>-1000); icen(id)=-1000;
+	    %id=find(icen<-1 & icen>-1000); icen(id)=-1000;
+	    %icen=ice; icen(icen>-20)=-200;
+            field = (sensbl+latent+nlwrad+nswrad) .*-1 + icen;
+
+	    %load rwb.mat
+            %dats='ice'; eval(['data=',dats,';']); figure; hold on;   imagesc(data); title(dats); shading flat; colorbar; colormap(rwb); caxis([-100 100])
+            %dats='icen'; eval(['data=',dats,';']); figure; hold on;  imagesc(data); title(dats); shading flat; colorbar; colormap(rwb); caxis([-300 300])
+            %dats='field'; eval(['data=',dats,';']); figure; hold on; imagesc(data); title(dats); shading flat; colorbar; colormap(rwb); caxis([-500 500])
+            %return
 
 	  end
           %data=field; figure; hold on; pcolor(data); shading flat; colorbar;
@@ -1139,8 +1169,8 @@ for n = doFields,
         v_geo = fieldu .* sind(gamma_south) + fieldv .* cosd(gamma_south);
 
         % Step 2: interpolate both geographic components to ROMS u and v grids
-        Fintu = scatteredInterpolant(lon_aviso(:), lat_aviso(:), u_geo(:), 'linear', 'none');
-        Fintv = scatteredInterpolant(lon_aviso(:), lat_aviso(:), v_geo(:), 'linear', 'none');
+        Fintu = scatteredInterpolant(lon_aviso(:), lat_aviso(:), u_geo(:),'natural');% , 'linear', 'none');
+        Fintv = scatteredInterpolant(lon_aviso(:), lat_aviso(:), v_geo(:),'natural');% , 'linear', 'none');
         u_at_u = Fintu(lon_u', lat_u');  v_at_u = Fintv(lon_u', lat_u');
         u_at_v = Fintu(lon_v', lat_v');  v_at_v = Fintv(lon_v', lat_v');
         u_at_u(isnan(u_at_u)) = 0;  v_at_u(isnan(v_at_u)) = 0;
@@ -1159,7 +1189,8 @@ for n = doFields,
 
       else
 
-        Fint = TriScatteredInterp(lon_aviso(:),lat_aviso(:),fieldfinal(:));  
+        %Fint = TriScatteredInterp(lon_aviso(:),lat_aviso(:),fieldfinal(:));  
+        Fint = scatteredInterpolant(lon_aviso(:),lat_aviso(:),fieldfinal(:),'natural');  
         fieldfinal = Fint(ROMS_lon',ROMS_lat');
         fieldfinal(isnan(fieldfinal))=0;
 
@@ -1187,6 +1218,7 @@ for n = doFields,
       fieldfinal(1:end,end-1)=fieldfinal(1:end,end-4);
       fieldfinal(1:end,end)=fieldfinal(1:end,end-4);
 
+      %figure; hold on; imagesc(fieldv); shading flat; colorbar;
       %figure; hold on; imagesc(fieldfinal); shading flat; colorbar;
       %return
 
@@ -1246,6 +1278,7 @@ for n = doFields,
         status = nc_write(OutFile, Troms, frc_time, MyRec(n));
         status = nc_write(OutFile, Vroms, fieldfinal, MyRec(n));
       end
+      disp(strcat(['On file:' , OutFile, ', varible: ',Vroms]));
 
       %break
     end
@@ -1266,7 +1299,7 @@ end % for n = doFields,
 
 
 
-romsf='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/26km_era5_20130102/roms_his.nc';
+romsf='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/26km_netD2mQCorrEra5/output/roms_his.nc';
 lon_roms=ncread(romsf,'lon_rho');
 sh_roms=ncread(romsf,'shflux',[1 1 1],[Inf Inf 1]);
 

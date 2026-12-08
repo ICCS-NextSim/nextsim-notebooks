@@ -39,37 +39,26 @@ plt.close('all')
 
 #Time
 start_day  =24 # 6 vcorr serie initial dayi, if year 2013
-start_day  =5 # 6 vcorr serie initial dayi, if year 2013
-start_month=7
-start_year =2016
-end_day    =25 #24 # bsie
-end_day    =6 #24 # bsie
-end_month  =7  #8 sit
-end_year   =2016
-
-start_day  =1 # 6 vcorr serie initial day
+start_day  =2 # 6 vcorr serie initial dayi, if year 2013
 start_month=1
-start_year =2016
-end_day    =30 # bsie 27/12/2021 = last day
-end_month  =12  # 7  #8 sit
-end_year   =2016
+start_year =2018
+end_day    =5 #24 # bsie
+end_day    =5 #24 # bsie
+end_month  =1  #8 sit
+end_year   =2018
 
-#Runs (names) or experiments (numbers - starts with 1)
-exp=12
-exptc=[12,31,exp] # if serie_or_map!=0
-expt=exptc
-expt=[31,39,30,38] # final expts (bsose, mevp, mevp+, bbm)
-expt=[31,30] # final expts (bsose, mevp, mevp+, bbm)
-#expt=[31,30,40,41] # final expts (bsose, mevp, mevp+, bbm)
-#expt=[49,47] 
-#expt=[48, 30, 20] 
-#exptc=expt
-#expt=[exp]
+
+#start_day  =6 # 6 vcorr serie initial day
+#start_month=1
+#start_year =2013
+#end_day    =30 # bsie 27/12/2021 = last day
+#end_month  =12  # 7  #8 sit
+#end_year   =2021
 
 #Variables
 vname='drift'  # sit_obs_rmse_diff 
-vname='sic'  # sit_obs_rmse_diff 
-#vname='newice'  # sit_obs_rmse_diff 
+vname='siv'  # sit_obs_rmse_diff 
+vname='rsnos'  # sit_obs_rmse_diff 
 # sie, bsie,
 # sit, siv, sit_rmse, (plot_maps) sit_obs_rmse, sit_obs_diff, sit_obs_rmse_diff
 # siv, drift, driftp90, vcorr, vcorr_pack, vcorr_diff, divergence, shear, processed variable e.g. 'bsie=(confusion matrix)', 'sit' 
@@ -85,8 +74,9 @@ kmv=-1
 plot_scatter=0
 plot_series =0
 plot_hist   =0
-plot_video  =0
-plot_vchoice=1 # not working yet. it will for my webpage
+plot_video  =0 # models and obs for sic, sie, sit, drift, rest it just models
+plot_vchoice=0 # only working for sic - similar to plot_video but no obs for my webpage
+plot_vdiff  =1 # difference between 2 expts
 plot_anim   =0 # solo video
 plot_maps   =0 # seasonal maps
 plot_mapo   =0 # maps with obs / based on plot_video and plot_smap
@@ -106,19 +96,33 @@ eraname='u10'
 save_fig    =1
 plt_show    =0
 
+#Runs (names) or experiments (numbers - starts with 1)
+exp=12
+exptc=[12,31,exp] # if serie_or_map!=0
+expt=exptc
+expt=[31,39,30,38] # final expts (bsose, mevp, mevp+, bbm)
+expt=[31,30] # final expts (bsose, mevp, mevp+, bbm)
+#expt=[31,30,40,41] # final expts (bsose, mevp, mevp+, bbm)
+#expt=[42,47] 
+expt=[49,50] 
+#exptc=expt
+#expt=[exp]
+
+
 ####################################################################
 # after BSOSE run (ocean boundary cond), m = mEVP, b = BBM
 print(expt)
-runs=['50km_ocean_wind'            ,'50km_bsose_20180102'   ,'50km_hSnowAlb_20180102','50km_61IceAlb_20180102','50km_14kPmax_20180102',       # 5
-      '50km_20Clab_20180102'       ,'50km_P14C20_20180102'  ,'50km_LandNeg2_20180102','50km_bsose_20130102'   ,'50km_dragWat01_20180102',     # 10
-      '50km_glorys_20180102'       ,'BSOSE'                 ,'50km_mevp_20130102'    ,'50km_lemieux_20130102' ,'50km_h50_20130102',           # 15
-      '50km_hyle_20130102'         ,'50km_ckFFalse_20130102','50km_bWd020_20130102'  ,'mEVP+'                 ,'25km_bbm_20130106',           # 20
-      '25km_mevp_20130106'         ,'12km_bbm_20130102'     ,'12km_mEVP_20130102'    ,'50km_bWd016_20130102'  ,'50km_mCd01_20130102',         # 25
-      '50km_bCd01_20130102'        ,'50km_mWd016_20130102'  ,'50km_10kPcom_20130102' ,'50km_mevp10kP_20130102','BBM', # '50km_b10kP2h_20130102',   # 30
-      'mEVP'                       ,'50km_b14kP1h_20130102' ,'50km_m14kP1h_20130102' ,'50km_b14kP2h_20130102' ,'50km_m14kP2h_20130102',       # 35
-      '50km_mWd022_20130102'       ,'50km_mWd024_20130102'  ,'BBM-25km'              ,'mEVP-25km'             ,'25km_b10kP2h_20130102',       # 40
-      '25km_mWd016_20130102'       ,'EVP'                   ,'BBM-25km'              ,'mEVP-25km'             ,'25km_b10kP2h_20130102',     # 45
-      '50km_bbmGlorys1.5m_20130101','EVP_OSCAR'             ,'26km_bbm4roms_20130106','BBM_OSCAR'
+runs=['50km_ocean_wind'            ,'50km_bsose_20180102'      ,'50km_hSnowAlb_20180102'   ,'50km_61IceAlb_20180102'   ,'50km_14kPmax_20180102',       # 5
+      '50km_20Clab_20180102'       ,'50km_P14C20_20180102'     ,'50km_LandNeg2_20180102'   ,'50km_bsose_20130102'      ,'50km_dragWat01_20180102',     # 10
+      '50km_glorys_20180102'       ,'BSOSE'                    ,'50km_mevp_20130102'       ,'50km_lemieux_20130102'    ,'50km_h50_20130102',           # 15
+      '50km_hyle_20130102'         ,'50km_ckFFalse_20130102'   ,'50km_bWd020_20130102'     ,'mEVP+'                    ,'25km_bbm_20130106',           # 20
+      '25km_mevp_20130106'         ,'12km_bbm_20130102'        ,'12km_mEVP_20130102'       ,'50km_bWd016_20130102'     ,'50km_mCd01_20130102',         # 25
+      '50km_bCd01_20130102'        ,'50km_mWd016_20130102'     ,'50km_10kPcom_20130102'    ,'50km_mevp10kP_20130102'   ,'BBM', # '50km_b10kP2h_20130102',   # 30
+      'mEVP'                       ,'50km_b14kP1h_20130102'    ,'50km_m14kP1h_20130102'    ,'50km_b14kP2h_20130102'    ,'50km_m14kP2h_20130102',       # 35
+      '50km_mWd022_20130102'       ,'50km_mWd024_20130102'     ,'BBM-25km'                 ,'mEVP-25km'                ,'25km_b10kP2h_20130102',       # 40
+      '25km_mWd016_20130102'       ,'EVP'                      ,'BBM-25km'                 ,'mEVP-25km'                ,'25km_b10kP2h_20130102',       # 45
+      '50km_bbmGlorys1.5m_20130101','EVP_OSCAR'                ,'BBM_OSCAR'                ,'26km_bbm4roms_20130106'   ,'26km_bbmExchange_20130106',   # 50 
+      '26km_bbmCsens5e4_20130106'  ,'26km_bbmCsens1e4_20130106','26km_bbmCsens1e5_20130106','26km_bbmCsens1e2_20130106'
       ]
 
 #Colors
@@ -143,6 +147,8 @@ elif vname=='newice' or vname=='newice_diff':
   varray='newice' 
 elif vname=='ridge_ratio':
   varray='ridge_ratio'
+else: 
+  varray=vname
 
 #trick to cover all months in runs longer than a year
 end_month=end_month+1
@@ -591,7 +597,7 @@ for serie_or_map in serie_or_maps:
             plt.figure(); plt.pcolormesh(area_mod); plt.colorbar(); plt.show()
             # save test figure with current data and time for record keeping
             time_now=datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-            plt.savefig(path_fig+"test/test_"run+"_"+time_now+".png")
+            plt.savefig(path_fig+"test/test_"+run+"_"+time_now+".png")
             plt.close()
             #exit()
           else:
@@ -1331,7 +1337,7 @@ for serie_or_map in serie_or_maps:
           figname='cli_'+figname
           plt.plot(time, mean, colors[ke-1],linewidth=2)
         else:
-          ll.append(run)#+' - mean = '+format(np.nanmean(mean),".2f"))
+          #ll.append(run)#+' - mean = '+format(np.nanmean(mean),".2f"))
           #ll.append(run+' - mean = '+format(np.nanmean(mean),".2f"))
           if plot_cli==1:
             ll.append(run) # +' - mean = '+format(np.nanmean(mean),".2f"))
@@ -2738,7 +2744,7 @@ for serie_or_map in serie_or_maps:
           fig.tight_layout()
 
         # Ice divergence
-        if vname=='divergence' or vname=='shear' or vname=='newice': # if first expt load obs
+        elif vname=='divergence' or vname=='shear' or vname=='newice': # if first expt load obs
           if ke==1:
             fig, ax = plt.subplots(1,len(expt), figsize = (16,8)) # landscape
             time_obs=time_obsix
@@ -2868,7 +2874,8 @@ for serie_or_map in serie_or_maps:
               im2.set_array(div_mod[i])
               return [im1,im2]
     
-        else: # obs x mod x diff
+        #else: # obs x mod x diff
+        elif vname=='sic' or vname=='sie' or vname=='sit' or vname=='drift':
           def animates(i):
             im1.set_array(sicc_obs[i])
             #plt.title('Date :{} '.format(time_obs[i].strftime('%Y.%m.%d')), loc = 'left')
@@ -2876,7 +2883,16 @@ for serie_or_map in serie_or_maps:
             im2.set_array(sicc_mod[i])
             im3.set_array(sicc_diff[i])
             return [im1,im2,im3]
-    
+
+        else: # vname=='divergence' or vname=='shear' or vname=='newice':
+          if ex==expt[-1]:
+            def animates(i):
+              im1.set_array(div_mo[i])
+              ax[0].set_title('{}'.format(time_obsix[i].strftime('%Y.%m.%d')), loc = 'left')
+              im2.set_array(div_mod[i])
+              return [im1,im2]
+
+
         if ex==expt[-1]:
           time=time_obs
           #Nt = np.shape(variable)[0]
@@ -2888,10 +2904,11 @@ for serie_or_map in serie_or_maps:
             plt.show()
 
           ##Save animation 
-          if vname=='divergence':
-            figname=path_fig+run+'/video_map_mod_'+vname+'_'+str(start_year)+'-'+str(start_month)+'-'+str(start_day)+'_'+str(end_year)+'-'+str(end_month)+'-'+str(end_day)+'.mp4'
-          else:
+          if vname=='sic' or vname=='sie' or vname=='sit' or vname=='drift':
             figname=path_fig+run+'/video_map_mod_x_obs_'+vname+'_'+str(start_year)+'-'+str(start_month)+'-'+str(start_day)+'_'+str(end_year)+'-'+str(end_month)+'-'+str(end_day)+'.mp4'
+          else:
+          #if vname=='divergence':
+            figname=path_fig+run+'/video_map_mod_'+vname+'_'+str(start_year)+'-'+str(start_month)+'-'+str(start_day)+'_'+str(end_year)+'-'+str(end_month)+'-'+str(end_day)+'.mp4'
 
           if save_fig==1:
             print('Saving: '+figname)
@@ -3008,13 +3025,14 @@ for serie_or_map in serie_or_maps:
           divider = make_axes_locatable(ax[ke-1])
           cax = divider.append_axes('right', size='5%', pad=0.05)
           cmap = cmocean.cm.ice
+          sicc_mod=np.where(sicc_mod!=0.0,sicc_mod,np.nan)
           if ke==1:
             variable1 = sicc_mod;
-            im1 = m.pcolormesh(lonp,latp,variable1[0],cmap=cmap,vmin=0,vmax=1)
+            im1 = m.pcolormesh(lonp,latp,variable1[0],cmap=cmap,vmin=0.8,vmax=1)
             fig.colorbar(im1, cax=cax, orientation='vertical')
           else:
             variable2 = sicc_mod;
-            im2 = m.pcolormesh(lonp,latp,variable2[0],cmap=cmap,vmin=0,vmax=1)
+            im2 = m.pcolormesh(lonp,latp,variable2[0],cmap=cmap,vmin=0.8,vmax=1)
             fig.colorbar(im2, cax=cax, orientation='vertical')
 
           #im22 = m.quiver(lonov, latov, uc_mod[0], vc_mod[0],color='black',width=0.002,scale=500.0) 
@@ -3070,6 +3088,89 @@ for serie_or_map in serie_or_maps:
             if os.path.exists(path_fig+run)==False:
               os.mkdir(path_fig+run)
             anim.save(figname, writer=FFwriter, dpi = 150)
+
+
+      ### Plot vdiff 
+      if plot_vdiff==1:
+        print('Ploting vdiff: '+vname+' '+run)
+        plt.rcParams.update({'font.size': 12})
+
+        fig, ax = plt.subplots(1,len(expt), figsize = (16,8)) # landscape
+
+        fps=24
+        sicc_mod = vdatac;  #_output = datac.sit.to_masked_array() # Extract a given variable
+
+        exit()
+
+        plt.rcParams['animation.ffmpeg_path'] = 'ffmpeg'
+        #sit_output = datac.sit.to_masked_array() # Extract a given variable
+        #time = datac.time.indexes['time']
+
+        #time_obsix     
+ 
+        time=time_mods; mask=1-mask; 
+        time=time_obsix
+        #variable = sicc_mod;
+        interval=10 #len(time))
+
+
+        ax[ke-1].set_title(run,loc='right')
+        m = Basemap(projection='splaea',boundinglat=-55,lon_0=180,resolution='l',ax=ax[ke-1])
+        lonp, latp = m(lon_mod,lat_mod) #,inverse=True)
+        lonv, latv = m(lon_modv,lat_modv)#,inverse=True)
+
+        divider = make_axes_locatable(ax[ke-1])
+        cax = divider.append_axes('right', size='5%', pad=0.05)
+
+        if vname=='sic':
+          cmap = cmocean.cm.ice
+          sicc_mod=np.where(sicc_mod!=0.0,sicc_mod,np.nan)
+
+
+        if ke==1:
+          variable1 = sicc_mod;
+          im1 = m.pcolormesh(lonp,latp,variable1[0],cmap=cmap,vmin=0.8,vmax=1)
+          fig.colorbar(im1, cax=cax, orientation='vertical')
+        else:
+          variable2 = sicc_mod;
+          im2 = m.pcolormesh(lonp,latp,variable2[0],cmap=cmap,vmin=0.8,vmax=1)
+          fig.colorbar(im2, cax=cax, orientation='vertical')
+
+        #im22 = m.quiver(lonov, latov, uc_mod[0], vc_mod[0],color='black',width=0.002,scale=500.0) 
+        #qk=plt.quiverkey(im22,.5,.5,10,'10 km/day',labelpos='S',fontproperties={'size':8})
+        m.drawcoastlines()
+        m.fillcontinents(color='grey',lake_color='aqua')
+        # add wrap-around point in longitude.
+        longr, latgr = m([0,0],[-90,-70.5])#,inverse=True)
+        m.plot(longr,latgr,color='grey',linewidth=2)
+
+        if ex==expt[-1]:
+
+          def animates(i):
+            im1.set_array(variable1[i])
+            ax[0].set_title('{}'.format(time_obsix[i].strftime('%Y.%m.%d')), loc = 'left')
+            im2.set_array(variable2[i])
+            return [im1,im2]
+
+          time=time_obsix
+          #Nt = np.shape(variable)[0]
+          plt.rcParams['animation.ffmpeg_path'] = 'ffmpeg'
+          anim = animation.FuncAnimation(fig, animates, frames=len(time),
+                                             interval=interval, blit=True)
+          FFwriter = animation.FFMpegWriter( fps = fps)
+          if plt_show==1:
+            plt.show()
+
+          ##Save animation 
+          figname=path_fig+run+'/vchoice_map_mod_'+vname+'_'+str(start_year)+'-'+str(start_month)+'-'+str(start_day)+'_'+str(end_year)+'-'+str(end_month)+'-'+str(end_day)+'.mp4'
+
+          if save_fig==1:
+            print('Saving: '+figname)
+            if os.path.exists(path_fig+run)==False:
+              os.mkdir(path_fig+run)
+            anim.save(figname, writer=FFwriter, dpi = 150)
+
+
 
     
       ### Plot scatter plot
