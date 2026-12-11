@@ -1,5 +1,24 @@
-﻿# script to validate roms against observations and ROMS simulations themselves
-# using xarray
+﻿"""Compare ROMS experiments and GLORYS using the settings below.
+
+Select GLORYS with runs=[12, 34] (indices are one-based). Any of the six output
+flags can be enabled, including multiple outputs in one run. Maps compare all
+selected runs; their difference is first minus second, on the ROMS grid.
+Map animations require two distinct experiments. Sections retain each model's
+vertical grid. Combined plots use only runs[1], for both their map and section.
+
+With GLORYS, averaging_period=None means daily averages, not daily snapshots.
+Use '3D' or '5D' for longer means. All experiments use the same origin and
+complete [start, end) windows. ROMS means are arithmetic means of regularly
+spaced history records; GLORYS records already represent daily means.
+animation_time_delta controls frame spacing, independently of averaging.
+ROMS-only comparisons retain native records unless averaging_period is set.
+
+GLORYS provides temp (thetao), salt (so), u/v (uo/vo) and zeta (zos).
+It does not provide shflux, rho, w, omega, wind stress, or barotropic currents.
+No conversion to Absolute Salinity is applied. BSOSE still needs a grid/variable
+adapter and verified interval bounds; the time reader accepts five-day means.
+Keep roms_comparison.py alongside this script when running on the cluster.
+"""
 
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
@@ -15,53 +34,63 @@ import cartopy.crs as ccrs
 import cartopy.feature as cfeature
 from matplotlib.animation import FuncAnimation
 from matplotlib import animation, rc
+from roms_comparison import (
+    ModelFrames, common_frame_times, glorys_section, interpolate_glorys, prepare_glorys,
+)
+import importlib
+import roms_expt_list
+
+# Do not silently use a same-named module cached from another directory.
+expected_expt_file = os.path.realpath(os.path.join(os.path.dirname(__file__), 'roms_expt_list.py'))
+loaded_expt_file = os.path.realpath(roms_expt_list.__file__)
+if loaded_expt_file != expected_expt_file:
+    raise ImportError(f"Loaded experiment list from {loaded_expt_file}, expected {expected_expt_file}. "
+                      "Restart IPython in the script directory and use the matching files.")
+importlib.reload(roms_expt_list)
 
 plt.close('all')
 
-runs=[1,10] # index of experiments to compare (1-based index)
-runs=[8,9] # ice vs no ice heat
-runs=[5,11]
-runs=[12,18]
-#runs=[10,12]
-runs=[12,31]
-#runs=[33,33]
 
 # figure or video goes in the folder of the last expt
+# select the expt based on roms_expt_list.py
+runs, expts = roms_expt_list.roms_expt_list()
+print(f"Experiment list: {roms_expt_list.__file__}")
+print(f"Selected runs: {[(run, expts[run - 1]) for run in runs]}")
 
-expts = [
-'26km_romsIce_20130102','26km_romsBBM_20130102','26km_netDiff_20130102','26km_netTNUDG_5.0'     ,'26km_netNewWinds',       # 5 
-'26km_netQCorrection'  ,'26km_netNonIce'       ,'26km_netQCorrEra5'    ,'26km_nNonIceQCorr'     ,'26km_bulkD2m'    ,       # 10
-'26km_netD2mNonSol'    ,'26km_netD2mQCorrEra5' ,'26km_nD2mNonIce'      ,'26km_nD2mNonIceQC'     ,'26km_nNosFixedM40',      # 15
-'26km_nNosFixed0'      ,'26km_nNosFixedM200'   ,'26km_nNosExchange'    ,'26km_nNosExNoQC'       ,'26km_nNosExCsens5e4',    # 20
-'26km_nNosExCsens1e2'  ,'26km_nNosExCsens1e5'  ,'26km_nNosExCsens1e4'  ,'26km_nQC_20180801'     ,'26km_nEx_20180801',      # 25
-'26km_nNLFlxCooling'   ,'26km_nEx_20180401'    ,'26km_queue_test'      ,'26km_nFixA400_20180401','26km_nFixA1000_20180401', # 30  26km_queue_test=26km_nFixA200_20180401
-'26km_nF1000HSIMT'     ,'26km_nbbm52km'        ,'26km_nQCE5timeStep'
-]
-
-runs=np.array(runs)-1
+runs = np.array(runs) - 1
 
 # Output settings
-create_animation = False # maps animation
+create_animation = True # maps animation
 create_snapshot = False
-create_section_animation = True
+create_section_animation = True # section animation
 create_section_snapshot = False
 create_combined_map_section_snapshot = False
 create_combined_map_section_animation = False
 
-# Select target date and time (closest record will be plotted)
+# Select target date/time (containing mean window, or closest native ROMS record)
 # Format: 'YYYY-MM-DD HH:MM:SS'
 selected_date = '2018-08-29 00:00:00'
+
+# None keeps native ROMS records. Selecting GLORYS automatically uses '1D'.
+# Fixed durations only, e.g. '1D', '3D', '5D'; not a frame-skipping setting.
+# Windows are [start, end), labelled by their start; selected_date selects its window.
+# Incomplete windows and missing shared windows are not plotted.
+averaging_period = None
+averaging_origin = '2018-01-01 00:00:00'
+# GLORYS daily timestamps identify the calendar day represented by each mean.
+# Shift them first if a different product labels means at the END of the interval.
+glorys_time_shift = '0h'
 
 # Experiment for combined map-section plot
 # Uses the second element of 'runs': runs[1]
 # Examples:
 #   runs=[12,12]  -> both map and section use experiment 12
-#   runs=[12,18]  -> map uses 12, section uses 18
+#   runs=[12,18]  -> both map and section use experiment 18
 
 # Animation time period (None = use full overlapping range)
 # Format: 'YYYY-MM-DD HH:MM:SS' or None
-animation_start = '2018-04-01 00:00:00' # None
-animation_end   = '2018-04-10 00:00:00' # None
+animation_start = '2018-01-02 00:00:00' # None
+animation_end   = '2018-01-10 00:00:00' # None
 animation_start = None
 animation_end   = None
 # Time step between frames: None = every available time step
@@ -74,6 +103,8 @@ plot_var = 'temp'
 velocity_type = 'uv'  # 'uv', 'ubar', or 'both'
 # Layer to plot for velocity_type='uv' (0=bottom, 74=surface for 75 vertical levels)
 velocity_layer = 74
+# Physical GLORYS current depth (m, positive down), independent of ROMS layer index.
+glorys_velocity_depth = 0.0
 # quiver stride: plot one arrow every N grid points
 quiver_stride = 10
 # quiver stride for ERA5 wind vectors
@@ -121,24 +152,6 @@ section_lat_max = -55.0
 section_points = 250
 section_max_depth = 500.0  # metres, or None for the full water column
 
-###########################################################################################################
-# Paths
-path_roms_sim = '/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/'
-path_fig = '/oscar/data/deeps/private/chorvat/santanarc/n/southern/figures/'
-
-path_nextsim_frc='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/input/forcing_26km/'
-#u file roms_frc_ustr_nextsim_2018.nc, variable sustr
-#v file roms_frc_vstr_nextsim_2018.nc, variable svstr
-unextsimprefix='roms_frc_ustr_nextsim_'
-vnextsimprefix='roms_frc_vstr_nextsim_'
-
-path_era5='/oscar/data/deeps/private/chorvat/data/ERA5/proc/'
-# file ERA5_u10_y2019.nc
-uera5prefix='ERA5_u10_y'
-vera5prefix='ERA5_v10_y'
-# file ERA5_msl_y2019.nc, variable msl (Pa)
-mslera5prefix='ERA5_msl_y'
-
 # Variable-specific settings
 var_settings = {
     'temp': {
@@ -152,7 +165,7 @@ var_settings = {
     },
     'salt': {
         'long_name': 'Salinity',
-        'units': 'g/kg',
+        'units': 'PSU',
         'cmap': cmocean.cm.haline,
         'vmin': None,
         'vmax': None,
@@ -197,13 +210,51 @@ var_settings = {
     },
 }
 
+###########################################################################################################
+# Paths
+path_roms_sim = '/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/'
+path_fig = '/oscar/data/deeps/private/chorvat/santanarc/n/southern/figures/'
 
-def get_surface_field(dataset, time_idx=None):
-    field = dataset[plot_var]
+path_nextsim_frc='/oscar/data/deeps/private/chorvat/santanarc/n/southern/roms_sim/input/forcing_26km/'
+#u file roms_frc_ustr_nextsim_2018.nc, variable sustr
+#v file roms_frc_vstr_nextsim_2018.nc, variable svstr
+unextsimprefix='roms_frc_ustr_nextsim_'
+vnextsimprefix='roms_frc_vstr_nextsim_'
+
+path_era5='/oscar/data/deeps/private/chorvat/data/ERA5/proc/'
+# file ERA5_u10_y2019.nc
+uera5prefix='ERA5_u10_y'
+vera5prefix='ERA5_v10_y'
+# file ERA5_msl_y2019.nc, variable msl (Pa)
+mslera5prefix='ERA5_msl_y'
+
+path_glorys='/oscar/data/deeps/private/chorvat/data/GLORYS/3D-southern-ocean/'
+file_glorys = 'cmems_mod_glo_phy_my_0.083deg_P1D-m_multi-vars_180.00W-179.92E_80.00S-20.00S_0.49-5727.92m_2018-01-01-2019-01-01.nc'
+
+
+
+def get_frame_field(dataset, variable, time_idx, **indexers):
+    return model_frames[dataset_names[id(dataset)]].read(variable, time_idx, **indexers)
+
+
+def get_surface_field(dataset, time_idx, variable=None, comparison_grid=True):
+    variable = plot_var if variable is None else variable
+    field = dataset[variable]
+    indexers = {}
     if 's_rho' in field.dims:
-        field = field.isel(s_rho=-1)
-    if time_idx is not None:
-        field = field.isel(ocean_time=time_idx)
+        indexers['s_rho'] = -1
+    elif 's_w' in field.dims:
+        indexers['s_w'] = -1
+    elif 'depth' in field.dims:
+        indexers['depth'] = 0
+    field = get_frame_field(dataset, variable, time_idx, **indexers)
+    if 'depth' in dataset.dims and comparison_grid and map_grid is not None:
+        field = interpolate_glorys(field, *map_grid)
+        field = field.where(map_mask)
+    field = field.load()
+    if not np.isfinite(field.values).any():
+        raise ValueError(f"No finite surface {variable} values for "
+                         f"{dataset_names[id(dataset)]} at frame {time_idx}")
     return field
 
 
@@ -223,143 +274,138 @@ if not any((create_animation, create_snapshot, create_section_animation, create_
 # load ROMS output for all experiments
 var_dict = {}
 time_idx_dict = {}
-ubar_dict = {}
-vbar_dict = {}
 sustr_dict = {}
 svstr_dict = {}
 closest_time_dict = {}
 roms_datasets = {}
+model_frames = {}
+dataset_names = {}
+selected_experiments = list(dict.fromkeys(expts[ex] for ex in runs))
+if 'BSOSE' in selected_experiments:
+    raise NotImplementedError(
+        "BSOSE input needs a variable/grid adapter and time bounds before it can be compared. "
+        "ModelFrames supports five-day means with a matching averaging_origin.")
+if 'GLORYS' in selected_experiments:
+    averaging_period = '1D' if averaging_period is None else averaging_period
+    if pd.Timedelta(averaging_period) < pd.Timedelta('1D'):
+        raise ValueError("GLORYS comparisons require averages of one day or more")
+    if pd.Timedelta(averaging_period).value % pd.Timedelta('1D').value:
+        raise ValueError("GLORYS averaging_period must be a whole number of days")
+    if pd.Timestamp(averaging_origin) != pd.Timestamp(averaging_origin).normalize():
+        raise ValueError("GLORYS averaging_origin must be midnight for calendar-day means")
+time_description = 'native'
+if averaging_period is not None:
+    time_description = f"mean{pd.Timedelta(averaging_period).value // 10**9}s"
 
-for ex in runs:
-    expt=expts[ex]
+for expt in selected_experiments:
 
     # define the path to the ROMS output file
-    roms_file = f"{path_roms_sim}{expt}/output/roms_his.nc"
+    roms_file = (os.path.join(path_glorys, file_glorys) if expt == 'GLORYS'
+                 else f"{path_roms_sim}{expt}/output/roms_his.nc")
     
     # check if the file exists
     if not os.path.isfile(roms_file):
-        print(f"ROMS output file not found for experiment: {expt}")
-        continue
+        raise FileNotFoundError(f"Model output file not found for {expt}: {roms_file}")
     
     # load the ROMS output using xarray
     roms_data = xr.open_dataset(roms_file, decode_times=True)
+    if expt == 'GLORYS':
+        roms_data = prepare_glorys(roms_data)
+        roms_data = roms_data.assign_coords(
+            ocean_time=pd.DatetimeIndex(roms_data.ocean_time.values)
+            + pd.Timedelta(glorys_time_shift))
     roms_datasets[expt] = roms_data
-    
-    if create_animation:
-        # For animation, we need all time steps, so store the full dataset
-        time_values = pd.to_datetime(roms_data["ocean_time"].values)
-        print(f"{expt}: Available time range: {time_values[0]} to {time_values[-1]}")
+    dataset_names[id(roms_data)] = expt
+    model_frames[expt] = ModelFrames(
+        roms_data, averaging_period, averaging_origin,
+        native_period='1D' if expt == 'GLORYS' else None)
+    print(f"{expt}: Available frames: {model_frames[expt].times[0]} "
+          f"to {model_frames[expt].times[-1]} ({time_description})")
+    needed = set()
+    if create_snapshot or create_animation:
+        needed.add(plot_var)
+    if (create_section_snapshot or create_section_animation
+            or ((create_combined_map_section_snapshot or create_combined_map_section_animation)
+                and len(runs) >= 2 and expt == expts[runs[1]])):
+        needed.add(section_var)
+    if plot_currents and (create_snapshot or create_animation):
+        needed.update(('ubar', 'vbar') if velocity_type == 'ubar' else ('u', 'v'))
+    if plot_wind_stress and (create_snapshot or create_animation):
+        needed.update(('sustr', 'svstr'))
+    missing = needed.difference(roms_data.variables)
+    if missing:
+        raise ValueError(f"{expt} does not provide {sorted(missing)}; "
+                         "GLORYS supports temp/salt and 3D u/v, not ROMS fluxes or ubar/vbar")
+
+# Use a ROMS comparison grid regardless of selection order.
+reference = next((data for name, data in roms_datasets.items() if name != 'GLORYS'), None)
+map_grid = None
+map_mask = None
+if reference is not None:
+    map_grid = (reference.lon_rho.values, reference.lat_rho.values)
+    map_mask = reference.mask_rho > 0
+    var_dict['lon_rho'], var_dict['lat_rho'] = map_grid
+    for expt, dataset in roms_datasets.items():
+        if (create_snapshot or create_animation) and expt != 'GLORYS' and (
+                dataset.lon_rho.shape != reference.lon_rho.shape
+                or not np.allclose(dataset.lon_rho, reference.lon_rho)
+                or not np.allclose(dataset.lat_rho, reference.lat_rho)):
+            raise ValueError("ROMS map comparisons require the same horizontal grid")
+else:
+    var_dict['lon_rho'], var_dict['lat_rho'] = np.meshgrid(
+        roms_datasets['GLORYS'].longitude.values, roms_datasets['GLORYS'].latitude.values)
+
+for expt, roms_data in roms_datasets.items():
     if create_snapshot:
         # find the time index closest to selected_date
-        time_values = pd.to_datetime(roms_data["ocean_time"].values)
-        target_time = pd.to_datetime(selected_date)
-        time_idx = np.abs((time_values - target_time).total_seconds()).argmin()
+        time_values = model_frames[expt].times
+        time_idx = model_frames[expt].index(selected_date)
         closest_time = time_values[time_idx]
         
-        print(f"{expt}: Selected {selected_date}, closest time is {closest_time}")
+        print(f"{expt}: {model_frames[expt].label(time_idx)}")
         
         # extract surface variable at closest time (s_rho=74 is surface, s_rho=0 is bottom)
         var_dict[expt] = get_surface_field(roms_data, time_idx)
         closest_time_dict[expt] = closest_time
         time_idx_dict[expt] = time_idx
-        # store lon/lat from first loaded experiment
-        if 'lon_rho' not in var_dict:
-            var_dict['lon_rho'] = roms_data['lon_rho'].values
-            var_dict['lat_rho'] = roms_data['lat_rho'].values
-        
-        # extract ubar and vbar (depth-averaged velocities)
-        if 'ubar' in roms_data.data_vars and 'vbar' in roms_data.data_vars:
-            ubar_raw = roms_data['ubar'].isel(ocean_time=time_idx).values  # (eta_u, xi_u)
-            vbar_raw = roms_data['vbar'].isel(ocean_time=time_idx).values  # (eta_v, xi_v)
-            ubar_dict[expt], vbar_dict[expt] = interp_to_rho(ubar_raw, vbar_raw)
-
         # extract wind stress (staggered grids, same layout as u/v)
-        if 'sustr' in roms_data.data_vars and 'svstr' in roms_data.data_vars:
-            sustr_raw = roms_data['sustr'].isel(ocean_time=time_idx).values
-            svstr_raw = roms_data['svstr'].isel(ocean_time=time_idx).values
+        if plot_wind_stress:
+            sustr_raw = get_frame_field(roms_data, 'sustr', time_idx).values
+            svstr_raw = get_frame_field(roms_data, 'svstr', time_idx).values
             sustr_dict[expt], svstr_dict[expt] = interp_to_rho(sustr_raw, svstr_raw)
 
 # For animation: find overlapping time range
 if create_animation:
-    time_arrays = {}
-    for expt in [expts[ex] for ex in runs]:
-        if expt in roms_datasets:
-            time_arrays[expt] = pd.to_datetime(roms_datasets[expt]["ocean_time"].values)
-    
-    if len(time_arrays) >= 2:
-        expt_list_full = list(time_arrays.keys())
-        # Find overlapping time range
-        time_min = max(t[0] for t in time_arrays.values())
-        time_max = min(t[-1] for t in time_arrays.values())
-        # Apply user-specified time period if provided
-        if animation_start is not None:
-            time_min = max(time_min, pd.to_datetime(animation_start))
-        if animation_end is not None:
-            time_max = min(time_max, pd.to_datetime(animation_end))
-        print(f"Animation time range: {time_min} to {time_max}")
-        
-        # Get indices for selected period
-        time_indices = {}
-        for expt in expt_list_full:
-            mask = (time_arrays[expt] >= time_min) & (time_arrays[expt] <= time_max)
-            time_indices[expt] = np.where(mask)[0]
-        
-        # Apply time delta: subsample to one frame per animation_time_delta
-#        if animation_time_delta is not None:
-#            ref_times = time_arrays[expt_list_full[0]][time_indices[expt_list_full[0]]]
- #           delta = pd.tseries.frequencies.to_offset(animation_time_delta)
-##            keep = np.array([
-#               np.argmin(np.abs(ref_times - t)) for t in wanted
-#            ])
- #           keep = np.unique(keep)  # remove duplicates from rounding
- #           for expt in expt_list_full:
- #               time_indices[expt] = time_indices[expt][keep]
-#            print(f"Animation frames after applying time delta '{animation_time_delta}': {len(keep)}")
+    if len(model_frames) != 2:
+        raise ValueError("Map comparison animations require exactly two distinct experiments")
+    common_times = common_frame_times(
+        model_frames, animation_start, animation_end, animation_time_delta)
+    time_indices = {
+        expt: np.array([model.index(time) for time in common_times])
+        for expt, model in model_frames.items()
+    }
 
-        # Get indices for selected period
-        time_indices = {}
-        for expt in expt_list_full:
-            mask = (time_arrays[expt] >= time_min) & (time_arrays[expt] <= time_max)
-            time_indices[expt] = np.where(mask)[0]
-        
-        # Apply time delta: subsample to one frame per animation_time_delta
-        if animation_time_delta is not None:
-            delta = pd.tseries.frequencies.to_offset(animation_time_delta)
-            
-            # Loop and subsample indices uniquely for each individual experiment
-            for expt in expt_list_full:
-                expt_masked_indices = time_indices[expt]
-                expt_times = time_arrays[expt][expt_masked_indices]
-                
-                wanted = pd.date_range(start=expt_times[0], end=expt_times[-1], freq=delta)
-                
-                keep = np.array([
-                    np.argmin(np.abs(expt_times - t)) for t in wanted
-                ])
-                keep = np.unique(keep)  # remove duplicates from rounding
-                
-                time_indices[expt] = expt_masked_indices[keep]
-                
-            print(f"Animation frames after applying time delta '{animation_time_delta}': {len(keep)}")
+overlay_years = set()
+if create_snapshot or create_animation:
+    output_times = list(common_times) if create_animation else []
+    if create_snapshot:
+        output_times.append(model_frames[selected_experiments[0]].times[
+            model_frames[selected_experiments[0]].index(selected_date)])
+    end_time = max(output_times)
+    if averaging_period is not None:
+        end_time += pd.Timedelta(averaging_period) - pd.Timedelta('1ns')
+    overlay_years.update(range(min(output_times).year, end_time.year + 1))
 
 
-        # Store lon/lat
-        var_dict['lon_rho'] = roms_datasets[expt_list_full[0]]['lon_rho'].values
-        var_dict['lat_rho'] = roms_datasets[expt_list_full[0]]['lat_rho'].values
-        common_times = time_arrays[expt_list_full[0]][time_indices[expt_list_full[0]]]
-    else:
-        create_animation = False
-        print("Cannot create animation: need at least 2 experiments")
+def auxiliary_frames(dataset, time_dim):
+    return ModelFrames(dataset.rename({time_dim: 'ocean_time'}),
+                       averaging_period, averaging_origin)
+
 
 # Load ERA5 wind data for the selected date (or animation period)
 era5_wind = {}
 if plot_winds:
-    years_needed = set()
-    if create_snapshot:
-        years_needed.add(pd.to_datetime(selected_date).year)
-    if create_animation:
-        for t in common_times:
-            years_needed.add(pd.Timestamp(t).year)
+    years_needed = overlay_years
     era5_u_list, era5_v_list = [], []
     for yr in sorted(years_needed):
         uf = f"{path_era5}{uera5prefix}{yr}.nc"
@@ -375,27 +421,27 @@ if plot_winds:
         era5_u_ds = xr.concat(era5_u_list, dim='time') if len(era5_u_list) > 1 else era5_u_list[0]
         era5_v_ds = xr.concat(era5_v_list, dim='time') if len(era5_v_list) > 1 else era5_v_list[0]
         era5_lon2d, era5_lat2d = np.meshgrid(era5_u_ds['longitude'].values, era5_u_ds['latitude'].values)
-        era5_times = pd.to_datetime(era5_u_ds['time'].values)
+        era5_u_frames = auxiliary_frames(era5_u_ds, 'time')
+        era5_v_frames = auxiliary_frames(era5_v_ds, 'time')
+        era5_times = era5_u_frames.times
+        if not era5_times.equals(era5_v_frames.times):
+            raise ValueError("ERA5 u10 and v10 time windows differ")
         era5_wind['lon2d'] = era5_lon2d
         era5_wind['lat2d'] = era5_lat2d
         era5_wind['u_ds'] = era5_u_ds
         era5_wind['v_ds'] = era5_v_ds
         era5_wind['times'] = era5_times
         if create_snapshot:
-            target = pd.to_datetime(selected_date)
-            era5_tidx = int(np.abs((era5_times - target).total_seconds()).argmin())
-            era5_wind['u10'] = era5_u_ds['u10'].isel(time=era5_tidx).values
-            era5_wind['v10'] = era5_v_ds['v10'].isel(time=era5_tidx).values
+            era5_tidx = era5_u_frames.index(selected_date)
+            era5_wind['u10'] = era5_u_frames.read('u10', era5_tidx).values
+            era5_wind['v10'] = era5_v_frames.read('v10', era5_tidx).values
 
 # Load neXtSIM forcing wind stress
 nextsim_stress = {}
 if plot_nextsim_stress:
-    years_needed = set()
-    if create_snapshot:
-        years_needed.add(pd.to_datetime(selected_date).year)
-    if create_animation:
-        for t in common_times:
-            years_needed.add(pd.Timestamp(t).year)
+    if overlay_years and map_grid is None:
+        raise ValueError("neXtSIM forcing stress overlays need a selected ROMS grid")
+    years_needed = overlay_years
     nxt_u_list, nxt_v_list = [], []
     for yr in sorted(years_needed):
         uf = f"{path_nextsim_frc}{unextsimprefix}{yr}.nc"
@@ -410,26 +456,24 @@ if plot_nextsim_stress:
     if plot_nextsim_stress and nxt_u_list:
         nxt_u_ds = xr.concat(nxt_u_list, dim='sms_time') if len(nxt_u_list) > 1 else nxt_u_list[0]
         nxt_v_ds = xr.concat(nxt_v_list, dim='sms_time') if len(nxt_v_list) > 1 else nxt_v_list[0]
-        nxt_times = pd.to_datetime(nxt_u_ds['sms_time'].values)
+        nxt_u_frames = auxiliary_frames(nxt_u_ds, 'sms_time')
+        nxt_v_frames = auxiliary_frames(nxt_v_ds, 'sms_time')
+        nxt_times = nxt_u_frames.times
+        if not nxt_times.equals(nxt_v_frames.times):
+            raise ValueError("neXtSIM u/v stress time windows differ")
         nextsim_stress['u_ds'] = nxt_u_ds
         nextsim_stress['v_ds'] = nxt_v_ds
         nextsim_stress['times'] = nxt_times
         if create_snapshot:
-            target = pd.to_datetime(selected_date)
-            nxt_tidx = int(np.abs((nxt_times - target).total_seconds()).argmin())
-            su_raw = nxt_u_ds['sustr'].isel(sms_time=nxt_tidx).values
-            sv_raw = nxt_v_ds['svstr'].isel(sms_time=nxt_tidx).values
+            nxt_tidx = nxt_u_frames.index(selected_date)
+            su_raw = nxt_u_frames.read('sustr', nxt_tidx).values
+            sv_raw = nxt_v_frames.read('svstr', nxt_tidx).values
             nextsim_stress['sustr'], nextsim_stress['svstr'] = interp_to_rho(su_raw, sv_raw)
 
 # Load ERA5 mean sea level pressure (same time selection as wind vectors)
 era5_msl = {}
 if plot_msl:
-    years_needed = set()
-    if create_snapshot:
-        years_needed.add(pd.to_datetime(selected_date).year)
-    if create_animation:
-        for t in common_times:
-            years_needed.add(pd.Timestamp(t).year)
+    years_needed = overlay_years
     msl_list = []
     for yr in sorted(years_needed):
         mf = f"{path_era5}{mslera5prefix}{yr}.nc"
@@ -442,15 +486,15 @@ if plot_msl:
     if plot_msl and msl_list:
         era5_msl_ds = xr.concat(msl_list, dim='time') if len(msl_list) > 1 else msl_list[0]
         msl_lon2d, msl_lat2d = np.meshgrid(era5_msl_ds['longitude'].values, era5_msl_ds['latitude'].values)
-        msl_times = pd.to_datetime(era5_msl_ds['time'].values)
+        msl_frames = auxiliary_frames(era5_msl_ds, 'time')
+        msl_times = msl_frames.times
         era5_msl['lon2d'] = msl_lon2d
         era5_msl['lat2d'] = msl_lat2d
         era5_msl['ds'] = era5_msl_ds
         era5_msl['times'] = msl_times
         if create_snapshot:
-            target = pd.to_datetime(selected_date)
-            msl_tidx = int(np.abs((msl_times - target).total_seconds()).argmin())
-            era5_msl['msl'] = era5_msl_ds['msl'].isel(time=msl_tidx).values / 100.0  # Pa -> hPa
+            msl_tidx = msl_frames.index(selected_date)
+            era5_msl['msl'] = msl_frames.read('msl', msl_tidx).values / 100.0
 
 settings = var_settings[plot_var]
 vmin = settings['vmin']
@@ -463,33 +507,40 @@ if velocity_type == 'ubar':
     velocity_suffix = 'velbar'
 else:  # 'uv' or 'both'
     velocity_suffix = f'vel{velocity_layer}'
+velocity_suffix += f'_{time_description}'
+
+
+def get_velocity_vectors(expt, time_idx):
+    dataset = roms_datasets[expt]
+    if expt == 'GLORYS':
+        level = int(np.argmin(np.abs(dataset.depth.values - glorys_velocity_depth)))
+        fields = [get_frame_field(dataset, name, time_idx, depth=level) for name in ('u', 'v')]
+        if map_grid is not None:
+            fields = [interpolate_glorys(field, *map_grid).where(map_mask) for field in fields]
+        return tuple(field.values for field in fields)
+    if velocity_type == 'ubar':
+        fields = [get_frame_field(dataset, name, time_idx).values for name in ('ubar', 'vbar')]
+    else:
+        fields = [get_frame_field(dataset, name, time_idx, s_rho=velocity_layer).values
+                  for name in ('u', 'v')]
+    u, v = interp_to_rho(*fields)
+    if 'angle' in dataset:
+        angle = dataset.angle.values
+        u, v = u * np.cos(angle) - v * np.sin(angle), u * np.sin(angle) + v * np.cos(angle)
+    return u, v
 
 # Helper function to plot velocity vectors
 def plot_velocity_vectors(ax, lon, lat, expt, quiver_stride_val):
     """Plot velocity vectors based on velocity_type setting"""
     s = quiver_stride_val
     t_idx = time_idx_dict[expt]
-    if velocity_type == 'ubar':
-        if expt in ubar_dict and expt in vbar_dict:
-            u_plot = ubar_dict[expt][::s, ::s]
-            v_plot = vbar_dict[expt][::s, ::s]
-            q = ax.quiver(lon[::s, ::s], lat[::s, ::s],
-                         u_plot, v_plot,
-                         transform=ccrs.PlateCarree(), zorder=2,
-                         scale=50, width=0.003, color='white', alpha=0.6)
-            ax.quiverkey(q, 0.5, -0.95, 1.0, '1 m/s', labelpos='E', coordinates='axes', color='black')
-            return q
-    elif velocity_type in ('uv', 'both'):
-        u_raw = roms_datasets[expt]['u'].isel(ocean_time=t_idx, s_rho=velocity_layer).values
-        v_raw = roms_datasets[expt]['v'].isel(ocean_time=t_idx, s_rho=velocity_layer).values
-        u_plot, v_plot = interp_to_rho(u_raw, v_raw)
-        q = ax.quiver(lon[::s, ::s], lat[::s, ::s],
-                     u_plot[::s, ::s], v_plot[::s, ::s],
-                     transform=ccrs.PlateCarree(), zorder=2,
-                     scale=50, width=0.003, color='white', alpha=0.6)
-        ax.quiverkey(q, 0.5, -0.95, 1.0, '1 m/s', labelpos='E', coordinates='axes', color='black')
-        return q
-    return None
+    u_plot, v_plot = get_velocity_vectors(expt, t_idx)
+    q = ax.quiver(lon[::s, ::s], lat[::s, ::s],
+                  u_plot[::s, ::s], v_plot[::s, ::s],
+                  transform=ccrs.PlateCarree(), zorder=2,
+                  scale=50, width=0.003, color='white', alpha=0.6)
+    ax.quiverkey(q, 0.5, -0.95, 1.0, '1 m/s', labelpos='E', coordinates='axes', color='black')
+    return q
 
 # Helper function to plot mean sea level pressure as solid contour lines (hPa)
 def plot_msl_contours(ax, msl_data, lon2d, lat2d, levels=None, label=True):
@@ -603,6 +654,10 @@ if create_snapshot:
             plt.colorbar(im, ax=axs[i], label=f"{settings['long_name']} ({settings['units']})",
                          orientation='horizontal', pad=0.05, shrink=0.8)
             vel_label = f"Layer {velocity_layer}" if velocity_type == 'uv' else velocity_type.upper()
+            if expt == 'GLORYS':
+                depths = roms_datasets[expt].depth.values
+                level = np.argmin(np.abs(depths - glorys_velocity_depth))
+                vel_label = f"Depth {depths[level]:g} m"
             axs[i].set_title(f"Surface {settings['long_name']} - {expt}\n({vel_label})" if plot_currents else f"Surface {settings['long_name']} - {expt}")
 
         # Plot difference if we have at least 2 experiments
@@ -618,18 +673,10 @@ if create_snapshot:
             add_features(axs[len(expt_list)])
             if plot_currents:
                 # plot difference vectors (u2-u1, v2-v1)
-                if velocity_type == 'ubar' and expt_list[1] in ubar_dict and expt_list[0] in ubar_dict:
-                    du = (ubar_dict[expt_list[0]] - ubar_dict[expt_list[1]])[::s, ::s]
-                    dv = (vbar_dict[expt_list[0]] - vbar_dict[expt_list[1]])[::s, ::s]
-                else:
-                    u1, v1 = interp_to_rho(
-                        roms_datasets[expt_list[1]]['u'].isel(ocean_time=time_idx_dict[expt_list[1]], s_rho=velocity_layer).values,
-                        roms_datasets[expt_list[1]]['v'].isel(ocean_time=time_idx_dict[expt_list[1]], s_rho=velocity_layer).values)
-                    u0, v0 = interp_to_rho(
-                        roms_datasets[expt_list[0]]['u'].isel(ocean_time=time_idx_dict[expt_list[0]], s_rho=velocity_layer).values,
-                        roms_datasets[expt_list[0]]['v'].isel(ocean_time=time_idx_dict[expt_list[0]], s_rho=velocity_layer).values)
-                    du = (u0 - u1)[::s, ::s]
-                    dv = (v0 - v1)[::s, ::s]
+                u1, v1 = get_velocity_vectors(expt_list[1], time_idx_dict[expt_list[1]])
+                u0, v0 = get_velocity_vectors(expt_list[0], time_idx_dict[expt_list[0]])
+                du = (u0 - u1)[::s, ::s]
+                dv = (v0 - v1)[::s, ::s]
                 q_diff = axs[len(expt_list)].quiver(lon_rho[::s, ::s], lat_rho[::s, ::s], 
                                            du, dv,
                                            transform=ccrs.PlateCarree(), zorder=2,
@@ -670,7 +717,8 @@ if create_snapshot:
             net_value = np.nanmean(get_values(var_diff))
             mean_diff_str = f" | Mean Difference: {net_value:.2f} {settings['units']}"
 
-        fig.suptitle(f"Surface {settings['long_name']} Comparison - {closest_time_dict[expt_list[0]]}{mean_diff_str}", y=1.02)
+        frame_label = model_frames[expt_list[0]].label(time_idx_dict[expt_list[0]])
+        fig.suptitle(f"Surface {settings['long_name']} Comparison - {frame_label}{mean_diff_str}", y=1.02)
         plt.tight_layout()
         #plt.show()
         # save figure in a subfolder named after the last experiment
@@ -700,11 +748,10 @@ if create_animation:
     diff_max_global = 0
     
     for expt in expt_list_full:
-        data_all = get_surface_field(roms_datasets[expt]).isel(ocean_time=time_indices[expt])
-        vmin_temp = float(np.nanmin(data_all.values))
-        vmax_temp = float(np.nanmax(data_all.values))
-        vmin_global = min(vmin_global, vmin_temp)
-        vmax_global = max(vmax_global, vmax_temp)
+        for index in time_indices[expt]:
+            values = get_surface_field(roms_datasets[expt], index).values
+            vmin_global = min(vmin_global, float(np.nanmin(values)))
+            vmax_global = max(vmax_global, float(np.nanmax(values)))
     
     # Compute time series of mean differences for all time steps
     time_series_diff = []
@@ -748,19 +795,6 @@ if create_animation:
         ax.coastlines(resolution='10m', zorder=4, linewidth=0.8)
         ax.gridlines(draw_labels=False, linewidth=0.5, linestyle='--', color='gray', alpha=0.5)
 
-    def get_velocity_vectors(expt, time_idx, layer=None):
-        """Get velocity vectors based on velocity_type"""
-        if velocity_type == 'ubar':
-            ubar_raw = roms_datasets[expt]['ubar'].isel(ocean_time=time_idx).values
-            vbar_raw = roms_datasets[expt]['vbar'].isel(ocean_time=time_idx).values
-            return interp_to_rho(ubar_raw, vbar_raw)
-        else:  # 'uv' or 'both'
-            if layer is None:
-                layer = velocity_layer
-            u_raw = roms_datasets[expt]['u'].isel(ocean_time=time_idx, s_rho=layer).values
-            v_raw = roms_datasets[expt]['v'].isel(ocean_time=time_idx, s_rho=layer).values
-            return interp_to_rho(u_raw, v_raw)
-
     def to_display_vectors(lon, lat, u, v):
         """Rotate geographic (east/north) vectors into the map projection; set_UVC bypasses the automatic transform ax.quiver() applies on creation."""
         return projection.transform_vectors(ccrs.PlateCarree(), lon, lat, u, v)
@@ -774,8 +808,9 @@ if create_animation:
     data1_init = get_surface_field(roms_datasets[expt_list_full[1]], idx1_init).values
     diff_init  = data0_init - data1_init
 
-    u0_init, v0_init = get_velocity_vectors(expt_list_full[0], idx0_init)
-    u1_init, v1_init = get_velocity_vectors(expt_list_full[1], idx1_init)
+    if plot_currents:
+        u0_init, v0_init = get_velocity_vectors(expt_list_full[0], idx0_init)
+        u1_init, v1_init = get_velocity_vectors(expt_list_full[1], idx1_init)
 
     im1 = plot_field(ax1, lon_rho, lat_rho, data0_init, settings['cmap'], vmin_global, vmax_global, shading='nearest')
     add_features(ax1)
@@ -821,11 +856,11 @@ if create_animation:
 
     if plot_wind_stress:
         sustr0_init, svstr0_init = interp_to_rho(
-            roms_datasets[expt_list_full[0]]['sustr'].isel(ocean_time=idx0_init).values,
-            roms_datasets[expt_list_full[0]]['svstr'].isel(ocean_time=idx0_init).values)
+            get_frame_field(roms_datasets[expt_list_full[0]], 'sustr', idx0_init).values,
+            get_frame_field(roms_datasets[expt_list_full[0]], 'svstr', idx0_init).values)
         sustr1_init, svstr1_init = interp_to_rho(
-            roms_datasets[expt_list_full[1]]['sustr'].isel(ocean_time=idx1_init).values,
-            roms_datasets[expt_list_full[1]]['svstr'].isel(ocean_time=idx1_init).values)
+            get_frame_field(roms_datasets[expt_list_full[1]], 'sustr', idx1_init).values,
+            get_frame_field(roms_datasets[expt_list_full[1]], 'svstr', idx1_init).values)
         qs1 = ax1.quiver(lon_rho[::s, ::s], lat_rho[::s, ::s],
                          sustr0_init[::s, ::s], svstr0_init[::s, ::s],
                          transform=ccrs.PlateCarree(), zorder=4,
@@ -839,13 +874,13 @@ if create_animation:
 
     if plot_nextsim_stress and nextsim_stress:
         nxt_frame_tidx = np.array([
-            int(np.abs((nextsim_stress['times'] - pd.Timestamp(t)).total_seconds()).argmin())
+            nxt_u_frames.index(t)
             for t in common_times
         ])
         nxt_tidx0 = int(nxt_frame_tidx[0])
         su_init, sv_init = interp_to_rho(
-            nextsim_stress['u_ds']['sustr'].isel(sms_time=nxt_tidx0).values,
-            nextsim_stress['v_ds']['svstr'].isel(sms_time=nxt_tidx0).values)
+            nxt_u_frames.read('sustr', nxt_tidx0).values,
+            nxt_v_frames.read('svstr', nxt_tidx0).values)
         qn1 = ax1.quiver(lon_rho[::s, ::s], lat_rho[::s, ::s],
                          su_init[::s, ::s], sv_init[::s, ::s],
                          transform=ccrs.PlateCarree(), zorder=4,
@@ -859,12 +894,12 @@ if create_animation:
 
     if plot_winds and era5_wind:
         era5_frame_tidx = np.array([
-            int(np.abs((era5_wind['times'] - pd.Timestamp(t)).total_seconds()).argmin())
+            era5_u_frames.index(t)
             for t in common_times
         ])
         ws = wind_quiver_stride
-        u10_init = era5_wind['u_ds']['u10'].isel(time=int(era5_frame_tidx[0])).values
-        v10_init = era5_wind['v_ds']['v10'].isel(time=int(era5_frame_tidx[0])).values
+        u10_init = era5_u_frames.read('u10', int(era5_frame_tidx[0])).values
+        v10_init = era5_v_frames.read('v10', int(era5_frame_tidx[0])).values
         qw1 = ax1.quiver(era5_wind['lon2d'][::ws, ::ws], era5_wind['lat2d'][::ws, ::ws],
                          u10_init[::ws, ::ws], v10_init[::ws, ::ws],
                          transform=ccrs.PlateCarree(), zorder=3,
@@ -878,10 +913,12 @@ if create_animation:
 
     if plot_msl and era5_msl:
         msl_frame_tidx = np.array([
-            int(np.abs((era5_msl['times'] - pd.Timestamp(t)).total_seconds()).argmin())
+            msl_frames.index(t)
             for t in common_times
         ])
-        msl_all_init = era5_msl['ds']['msl'].isel(time=msl_frame_tidx).values / 100.0
+        msl_all_init = np.array([
+            msl_frames.read('msl', int(index)).values / 100.0 for index in msl_frame_tidx
+        ])
         if msl_contour_interval is not None:
             _msl_lo = np.floor(np.nanmin(msl_all_init) / msl_contour_interval) * msl_contour_interval
             _msl_hi = np.ceil(np.nanmax(msl_all_init) / msl_contour_interval) * msl_contour_interval
@@ -904,7 +941,8 @@ if create_animation:
     ax_ts.legend(loc='upper left')
 
     anim_title = fig.suptitle(
-        f"Surface {settings['long_name']} Animation - {common_times[0]}", fontsize=14)
+        f"Surface {settings['long_name']} - "
+        f"{model_frames[expt_list_full[0]].label(idx0_init)}", fontsize=14)
 
     # --- Animate: only update data, never recreate artists or colorbars ---
     def animate(frame):
@@ -948,8 +986,8 @@ if create_animation:
 
         if plot_winds and era5_wind:
             et = int(era5_frame_tidx[frame])
-            u10 = era5_wind['u_ds']['u10'].isel(time=et).values
-            v10 = era5_wind['v_ds']['v10'].isel(time=et).values
+            u10 = era5_u_frames.read('u10', et).values
+            v10 = era5_v_frames.read('v10', et).values
             u10d, v10d = to_display_vectors(era5_wind['lon2d'][::ws, ::ws], era5_wind['lat2d'][::ws, ::ws],
                                              u10[::ws, ::ws], v10[::ws, ::ws])
             qw1.set_UVC(u10d, v10d)
@@ -957,7 +995,7 @@ if create_animation:
 
         if plot_msl and era5_msl:
             mt = int(msl_frame_tidx[frame])
-            msl_frame = era5_msl['ds']['msl'].isel(time=mt).values / 100.0
+            msl_frame = msl_frames.read('msl', mt).values / 100.0
             for key, ax_m in (('ax1', ax1), ('ax2', ax2)):
                 cs_old, _ = msl_contours[key]
                 cs_old.remove()  # also removes its clabel texts internally
@@ -965,11 +1003,11 @@ if create_animation:
 
         if plot_wind_stress:
             su0, sv0 = interp_to_rho(
-                roms_datasets[expt_list_full[0]]['sustr'].isel(ocean_time=idx0).values,
-                roms_datasets[expt_list_full[0]]['svstr'].isel(ocean_time=idx0).values)
+                get_frame_field(roms_datasets[expt_list_full[0]], 'sustr', idx0).values,
+                get_frame_field(roms_datasets[expt_list_full[0]], 'svstr', idx0).values)
             su1, sv1 = interp_to_rho(
-                roms_datasets[expt_list_full[1]]['sustr'].isel(ocean_time=idx1).values,
-                roms_datasets[expt_list_full[1]]['svstr'].isel(ocean_time=idx1).values)
+                get_frame_field(roms_datasets[expt_list_full[1]], 'sustr', idx1).values,
+                get_frame_field(roms_datasets[expt_list_full[1]], 'svstr', idx1).values)
             su0d, sv0d = to_display_vectors(lon_rho[::s, ::s], lat_rho[::s, ::s], su0[::s, ::s], sv0[::s, ::s])
             su1d, sv1d = to_display_vectors(lon_rho[::s, ::s], lat_rho[::s, ::s], su1[::s, ::s], sv1[::s, ::s])
             qs1.set_UVC(su0d, sv0d)
@@ -978,15 +1016,15 @@ if create_animation:
         if plot_nextsim_stress and nextsim_stress:
             nt = int(nxt_frame_tidx[frame])
             snu, snv = interp_to_rho(
-                nextsim_stress['u_ds']['sustr'].isel(sms_time=nt).values,
-                nextsim_stress['v_ds']['svstr'].isel(sms_time=nt).values)
+                nxt_u_frames.read('sustr', nt).values,
+                nxt_v_frames.read('svstr', nt).values)
             snud, snvd = to_display_vectors(lon_rho[::s, ::s], lat_rho[::s, ::s], snu[::s, ::s], snv[::s, ::s])
             qn1.set_UVC(snud, snvd)
             qn2.set_UVC(snud, snvd)
 
         ts_dot.set_data([common_times[frame]], [time_series_diff[frame]])
         anim_title.set_text(
-            f"Surface {settings['long_name']} Animation - {common_times[frame]}")
+            f"Surface {settings['long_name']} - {model_frames[expt_list_full[0]].label(idx0)}")
 
         return list(im_handles.values()) + [ts_dot]
 
@@ -1005,7 +1043,8 @@ if create_animation:
     anim.save(figname, writer=FFwriter, dpi=150)
     print(f"Animation saved to: {figname}")
 
-if create_section_snapshot or create_section_animation:
+if any((create_section_snapshot, create_section_animation,
+        create_combined_map_section_snapshot, create_combined_map_section_animation)):
     if not roms_datasets:
         raise ValueError("Cannot create a cross-section: no experiments were loaded")
     if not (-90 <= section_lat_min < section_lat_max <= 90) or section_points < 2:
@@ -1021,11 +1060,20 @@ if create_section_snapshot or create_section_animation:
     section_projection = ccrs.SouthPolarStereo()
     section_target = section_projection.transform_points(
         ccrs.PlateCarree(), np.full(section_points, section_longitude), section_latitudes)
-    section_experiments = list(roms_datasets)
-    section_times = {expt: pd.to_datetime(roms_datasets[expt]['ocean_time'].values)
+    if create_section_snapshot or create_section_animation:
+        section_experiments = list(roms_datasets)
+    else:
+        if len(runs) < 2:
+            raise ValueError("Combined map-section plots require two elements in runs")
+        section_experiments = [expts[runs[1]]]
+    section_times = {expt: model_frames[expt].times
                      for expt in section_experiments}
 
     def prepare_section_grid(dataset):
+        if 'depth' in dataset.dims:
+            if 'depth' not in dataset[section_var].dims:
+                raise ValueError(f"{section_var} must have a depth dimension for a section")
+            return None
         field = dataset[section_var]
         vertical_dims = [dim for dim in ('s_rho', 's_w') if dim in field.dims]
         if len(vertical_dims) != 1 or set(field.dims) != {
@@ -1077,14 +1125,17 @@ if create_section_snapshot or create_section_animation:
 
     def read_section(expt, time_index):
         dataset = roms_datasets[expt]
+        if expt == 'GLORYS':
+            return glorys_section(model_frames[expt], section_var, time_index,
+                                  section_longitude, section_latitudes, section_max_depth)
         grid = section_grids[expt]
         vertical_dim = grid[0]
         stretching = 'Cs_r' if vertical_dim == 's_rho' else 'Cs_w'
-        values = dataset[section_var].isel(ocean_time=time_index).transpose(
+        values = get_frame_field(dataset, section_var, time_index).transpose(
             vertical_dim, 'eta_rho', 'xi_rho').values
         section_values = interpolate_section(values, grid)
         depth = interpolate_section(dataset['h'].values, grid)
-        surface = interpolate_section(dataset['zeta'].isel(ocean_time=time_index).values, grid)
+        surface = interpolate_section(get_frame_field(dataset, 'zeta', time_index).values, grid)
         s = dataset[vertical_dim].values[:, None]
         curve = dataset[stretching].values[:, None]
         hc = float(dataset['hc'].values)
@@ -1099,11 +1150,15 @@ if create_section_snapshot or create_section_animation:
             raise ValueError(f"Unsupported ROMS Vtransform: {transform}")
         return section_values, z
 
-    def plot_section_frame(fig, axes, frame_time, norm):
-        for ax, expt in zip(axes, section_experiments):
-            time_index = int(np.argmin(np.abs(section_times[expt] - frame_time)))
+    def plot_section_frame(fig, axes, frame_time, norm, experiments=None):
+        experiments = section_experiments if experiments is None else experiments
+        for ax, expt in zip(axes, experiments):
+            time_index = model_frames[expt].index(frame_time)
             values, depths = read_section(expt, time_index)
             invalid = ~np.isfinite(values) | ~np.isfinite(depths)
+            if invalid.all():
+                raise ValueError(f"No finite {section_var} section values for {expt} "
+                                 f"at {frame_time}")
             plot_depths = np.where(np.isfinite(depths), depths, 0.0)
             ax.clear()
             plot_latitudes = np.broadcast_to(section_latitudes, plot_depths.shape)
@@ -1115,12 +1170,16 @@ if create_section_snapshot or create_section_animation:
                 ax.set_ylim(-section_max_depth, 0)
             ax.set_xlabel('Latitude (degrees north)')
             ax.set_ylabel('Depth (m)')
-            ax.set_title(f"{expt}\n{section_times[expt][time_index]}")
+            ax.set_title(f"{expt}\n{model_frames[expt].label(time_index)}")
         fig.suptitle(f"{section_var} cross-section at {section_longitude:g} degrees east")
 
-    def make_section_figure(frame_time):
-        initial = [read_section(expt, int(np.argmin(np.abs(section_times[expt] - frame_time))))[0]
+    def make_section_figure(frame_time, range_times=None):
+        initial = [read_section(expt, model_frames[expt].index(frame_time))[0]
                    for expt in section_experiments]
+        if range_times is not None and (section_vmin is None or section_vmax is None):
+            for time in range_times:
+                initial.extend(read_section(expt, model_frames[expt].index(time))[0]
+                               for expt in section_experiments)
         finite = np.concatenate([values[np.isfinite(values)] for values in initial])
         if finite.size == 0:
             raise ValueError(f"No finite {section_var} values found along the section")
@@ -1147,34 +1206,23 @@ if create_section_snapshot or create_section_animation:
     section_out_dir = os.path.join(path_fig, section_experiments[-1])
     os.makedirs(section_out_dir, exist_ok=True)
     depth_suffix = f"_maxdepth{section_max_depth:g}" if section_max_depth is not None else "_fulldepth"
-    section_name = f"section_{section_var}_lon{section_longitude:g}{depth_suffix}_{section_experiments[0]}"
+    section_name = (f"section_{section_var}_lon{section_longitude:g}{depth_suffix}_"
+                    f"{section_experiments[0]}_{time_description}")
 
     if create_section_snapshot:
         snapshot_time = pd.to_datetime(selected_date)
         section_fig, _, _ = make_section_figure(snapshot_time)
         actual_time = section_times[section_experiments[0]][
-            int(np.argmin(np.abs(section_times[section_experiments[0]] - snapshot_time)))]
+            model_frames[section_experiments[0]].index(snapshot_time)]
         section_path = os.path.join(section_out_dir, f"{section_name}_{actual_time:%Y%m%d_%H%M}.png")
         print(f"Saving cross-section: {section_path}")
         section_fig.savefig(section_path, dpi=300, bbox_inches='tight')
         plt.close(section_fig)
 
     if create_section_animation:
-        start = max(times[0] for times in section_times.values())
-        end = min(times[-1] for times in section_times.values())
-        if animation_start is not None:
-            start = max(start, pd.to_datetime(animation_start))
-        if animation_end is not None:
-            end = min(end, pd.to_datetime(animation_end))
-        reference_times = section_times[section_experiments[0]]
-        frames = reference_times[(reference_times >= start) & (reference_times <= end)]
-        if len(frames) == 0:
-            raise ValueError("No cross-section animation frames in the overlapping time range")
-        if animation_time_delta is not None:
-            wanted_times = pd.date_range(frames[0], frames[-1], freq=animation_time_delta)
-            indices = np.unique([int(np.argmin(np.abs(frames - time))) for time in wanted_times])
-            frames = frames[indices]
-        section_fig, section_axes, section_norm = make_section_figure(frames[0])
+        frames = common_frame_times(
+            model_frames, animation_start, animation_end, animation_time_delta)
+        section_fig, section_axes, section_norm = make_section_figure(frames[0], frames[1:])
 
         def animate_section(frame):
             plot_section_frame(section_fig, section_axes, frames[frame], section_norm)
@@ -1188,319 +1236,91 @@ if create_section_snapshot or create_section_animation:
         plt.close(section_fig)
         print(f"Cross-section animation saved to: {section_path}")
 
-# Combined map and cross-section plot (standalone, independent implementation)
+# Combined output keeps the second selected experiment, sharing the section reader.
 if create_combined_map_section_snapshot or create_combined_map_section_animation:
-    # Use the second element of runs array
     if len(runs) < 2:
-        print(f"Combined map-section plot requires at least 2 elements in runs array.")
-        print(f"Current runs has {len(runs)} element(s). Set runs=[12,12] or runs=[12,18], etc.")
+        raise ValueError("Combined map-section plots require runs=[map_expt, section_expt]")
+    combined_expt = expts[runs[1]]
+    combined_dataset = roms_datasets[combined_expt]
+    combined_model = model_frames[combined_expt]
+    combined_settings = var_settings[section_var]
+    combined_out_dir = os.path.join(path_fig, combined_expt)
+    os.makedirs(combined_out_dir, exist_ok=True)
+    combined_name = (f"map_section_{section_var}_lon{section_longitude:g}"
+                     f"{depth_suffix}_{combined_expt}_{time_description}")
+    if combined_expt == 'GLORYS':
+        combined_lon, combined_lat = np.meshgrid(
+            combined_dataset.longitude.values, combined_dataset.latitude.values)
     else:
-        combined_expt_idx = runs[1]
-        combined_expt = expts[combined_expt_idx]
-        
-        if combined_expt not in roms_datasets:
-            print(f"Combined map-section plot: Experiment {combined_expt} not loaded. Skipping.")
-        else:
-            combined_dataset = roms_datasets[combined_expt]
-            combined_times = pd.to_datetime(combined_dataset["ocean_time"].values)
-            
-            # Get time range for combined plot
-            start_time = combined_times[0]
-            end_time = combined_times[-1]
-            if animation_start is not None:
-                start_time = max(start_time, pd.to_datetime(animation_start))
-            if animation_end is not None:
-                end_time = min(end_time, pd.to_datetime(animation_end))
-            
-            time_mask = (combined_times >= start_time) & (combined_times <= end_time)
-            combined_frames = combined_times[time_mask]
-            
-            if len(combined_frames) == 0:
-                print("No frames in time range for combined plot")
-            else:
-                # Apply time delta subsampling
-                if animation_time_delta is not None:
-                    wanted_times = pd.date_range(combined_frames[0], combined_frames[-1], freq=animation_time_delta)
-                    indices = np.unique([int(np.argmin(np.abs(combined_frames - time))) for time in wanted_times])
-                    combined_frames = combined_frames[indices]
-                
-                # Get grid coordinates
-                lon_rho = combined_dataset['lon_rho'].values
-                lat_rho = combined_dataset['lat_rho'].values
-                
-                # Get variable settings for colormap and value ranges
-                settings = var_settings.get(section_var, {})
-                section_settings = settings
-                section_cmap = settings.get('cmap', cmocean.cm.balance)
-                combined_vmin = settings.get('vmin')
-                combined_vmax = settings.get('vmax')
-                
-                # Create simple functions for cross-section interpolation
-                def get_section_data(dataset, time_idx, var_name, lon_section, lat_min, lat_max, n_points):
-                    """Extract and interpolate data along a meridional section"""
-                    # Get data at this time
-                    data_3d = dataset[var_name].isel(ocean_time=time_idx).values  # (s_rho, eta_rho, xi_rho)
-                    h = dataset['h'].values  # bathymetry
-                    zeta = dataset['zeta'].isel(ocean_time=time_idx).values  # surface elevation
-                    
-                    lon = dataset['lon_rho'].values
-                    lat = dataset['lat_rho'].values
-                    
-                    # Find the grid cell closest to the desired longitude
-                    lon_diff = np.abs(lon - lon_section)
-                    xi_idx = np.argmin(np.min(lon_diff, axis=0))
-                    
-                    # Select data along this meridional line
-                    var_section = data_3d[:, :, xi_idx]  # (s_rho, eta_rho)
-                    lat_section = lat[:, xi_idx]
-                    h_section = h[:, xi_idx]
-                    zeta_section = zeta[:, xi_idx]
-                    
-                    # Interpolate latitude to regular grid
-                    lat_regular = np.linspace(lat_min, lat_max, n_points)
-                    
-                    # Find valid data points
-                    valid_mask = np.isfinite(lat_section) & np.isfinite(var_section.mean(axis=0))
-                    if np.sum(valid_mask) < 2:
-                        return None, None, None  # Not enough valid points
-                    
-                    lat_valid = lat_section[valid_mask]
-                    var_valid = var_section[:, valid_mask]
-                    h_valid = h_section[valid_mask]
-                    zeta_valid = zeta_section[valid_mask]
-                    
-                    # Sort by latitude
-                    sort_idx = np.argsort(lat_valid)
-                    lat_valid = lat_valid[sort_idx]
-                    var_valid = var_valid[:, sort_idx]
-                    h_valid = h_valid[sort_idx]
-                    zeta_valid = zeta_valid[sort_idx]
-                    
-                    print(f"DEBUG get_section_data: lat_valid range [{lat_valid.min():.2f}, {lat_valid.max():.2f}], lat_regular range [{lat_regular.min():.2f}, {lat_regular.max():.2f}]")
-                    
-                    # Interpolate to regular latitude grid - use extrapolate mode
-                    var_interp = np.zeros((var_valid.shape[0], len(lat_regular)))
-                    h_interp = np.interp(lat_regular, lat_valid, h_valid)  # Default extrapolate with edge values
-                    zeta_interp = np.interp(lat_regular, lat_valid, zeta_valid)  # Default extrapolate with edge values
-                    
-                    for k in range(var_valid.shape[0]):
-                        # Use default extrapolation (fill_value='extrapolate' equivalent in np.interp)
-                        var_interp[k, :] = np.interp(lat_regular, lat_valid, var_valid[k, :])
-                    
-                    print(f"DEBUG: After interpolation, var_interp range [{np.nanmin(var_interp):.3f}, {np.nanmax(var_interp):.3f}]")
-                    
-                    return var_interp, (h_interp, zeta_interp), lat_regular
-                
-                def compute_depth_coordinates(var_interp, bathymetry, surface, dataset):
-                    """Convert s-coordinates to depth coordinates"""
-                    h, zeta = bathymetry, surface
-                    n_vert = var_interp.shape[0]
-                    
-                    s = dataset['s_rho'].values if 's_rho' in dataset.data_vars else np.arange(n_vert) / (n_vert - 1)
-                    s = s[:, np.newaxis]  # Column vector
-                    hc = float(dataset['hc'].values) if 'hc' in dataset.data_vars else 0
-                    
-                    # Simple depth calculation
-                    depth = h[np.newaxis, :] * (s + 1)  # Rough approximation
-                    z = depth + zeta[np.newaxis, :]
-                    z = -np.abs(z)  # Make negative (depth)
-                    
-                    return z
-                
-                # Process first frame for initial plot
-                first_time_idx = np.where(combined_times == combined_frames[0])[0][0]
-                var_first, bathydepth_first, lat_sec = get_section_data(
-                    combined_dataset, first_time_idx, section_var,
-                    section_longitude, section_lat_min, section_lat_max, 200)
-                
-                if var_first is None:
-                    print(f"Could not extract section data at lon={section_longitude}")
-                else:
-                    z_first = compute_depth_coordinates(var_first, bathydepth_first[0], bathydepth_first[1], combined_dataset)
-                    
-                    # Compute global min/max for consistent coloring
-                    vmin_combined = np.nanmin(var_first)
-                    vmax_combined = np.nanmax(var_first)
-                    
-                    # Snapshot
-                    if create_combined_map_section_snapshot:
-                        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 6),
-                                                        gridspec_kw={'width_ratios': [1, 1]},
-                                                        subplot_kw={'projection': ccrs.SouthPolarStereo()})
-                        
-                        # Map panel
-                        # Extract surface data for section_var from combined dataset
-                        surface_field = combined_dataset[section_var]
-                        if 's_rho' in surface_field.dims:
-                            surface_field = surface_field.isel(s_rho=-1)
-                        surface_data = surface_field.isel(ocean_time=first_time_idx).values
-                        ax1.set_extent([-180, 180, -90, plot_max_lat], crs=ccrs.PlateCarree())
-                        ax1.add_feature(cfeature.LAND, zorder=3, facecolor='lightgray')
-                        ax1.coastlines(resolution='10m', zorder=4, linewidth=0.8)
-                        im1 = ax1.pcolormesh(lon_rho, lat_rho, surface_data, cmap=settings['cmap'],
-                                            vmin=settings['vmin'], vmax=settings['vmax'],
-                                            transform=ccrs.PlateCarree(), zorder=1)
-                        # Draw section line
-                        ax1.axvline(section_longitude, color='k', linewidth=2)
-                        ax1.plot([section_longitude]*len(lat_sec), lat_sec, 'k-', linewidth=2, transform=ccrs.PlateCarree())
-                        ax1.set_title(f'Surface {settings["long_name"]} - {combined_frames[0]:%Y-%m-%d %H:%M}')
-                        plt.colorbar(im1, ax=ax1, label=f'{settings["long_name"]} ({settings["units"]})')
-                        
-                        # Section panel (cartesian)
-                        ax2.remove()
-                        ax2 = fig.add_subplot(122)
-                        
-                        # Debug: Check shapes and values
-                        print(f"DEBUG Snapshot - var_first shape: {var_first.shape}, z_first shape: {z_first.shape}, lat_sec shape: {lat_sec.shape}")
-                        print(f"DEBUG Snapshot - var_first range: [{np.nanmin(var_first):.3f}, {np.nanmax(var_first):.3f}]")
-                        print(f"DEBUG Snapshot - z_first range: [{np.nanmin(z_first):.3f}, {np.nanmax(z_first):.3f}]")
-                        print(f"DEBUG Snapshot - lat_sec range: [{np.nanmin(lat_sec):.3f}, {np.nanmax(lat_sec):.3f}]")
-                        
-                        # Create 2D coordinate arrays - handle depth correctly
-                        if z_first.ndim == 2:
-                            depth_2d = z_first.copy()  # Already 2D
-                            print(f"DEBUG: z_first is 2D, using as-is")
-                        else:
-                            depth_2d = np.tile(z_first[:, np.newaxis], (1, len(lat_sec)))
-                            print(f"DEBUG: z_first is 1D, tiled to shape {depth_2d.shape}")
-                        
-                        lat_2d = np.tile(lat_sec[np.newaxis, :], (var_first.shape[0], 1))
-                        print(f"DEBUG: lat_2d shape: {lat_2d.shape}, depth_2d shape: {depth_2d.shape}, var_first shape: {var_first.shape}")
-                        
-                        # Check if shapes match
-                        if lat_2d.shape != var_first.shape or depth_2d.shape != var_first.shape:
-                            print(f"ERROR: Shape mismatch! lat_2d={lat_2d.shape}, depth_2d={depth_2d.shape}, var_first={var_first.shape}")
-                        else:
-                            print(f"Shapes OK - proceeding with contourf")
-                            im2 = ax2.contourf(lat_2d, depth_2d, var_first, levels=20, cmap=section_cmap,
-                                              vmin=vmin_combined, vmax=vmax_combined)
-                            if section_max_depth is not None:
-                                ax2.set_ylim(-section_max_depth, 0)
-                            ax2.set_xlabel('Latitude (°N)')
-                            ax2.set_ylabel('Depth (m)')
-                            ax2.set_title(f'{section_var.capitalize()} Section - lon {section_longitude:g}°')
-                            cbar = plt.colorbar(im2, ax=ax2, label=section_var.capitalize())
-                            print(f"Snapshot section plotted successfully")
-                        
-                        fig.suptitle(f'{combined_expt}', fontsize=12)
-                        
-                        # Save
-                        out_dir = os.path.join(path_fig, combined_expt)
-                        os.makedirs(out_dir, exist_ok=True)
-                        depth_suffix_combined = f"_maxdepth{section_max_depth:g}" if section_max_depth is not None else "_fulldepth"
-                        fname = f"map_section_{section_var}_lon{section_longitude:g}{depth_suffix_combined}_{combined_expt}_{combined_frames[0]:%Y%m%d_%H%M}.png"
-                        fig.savefig(os.path.join(out_dir, fname), dpi=150, bbox_inches='tight')
-                        plt.close(fig)
-                        print(f"Saved: {fname}")
-                    
-                    # Animation
-                    if create_combined_map_section_animation:
-                        print(f"Creating combined map-section animation...")
-                        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 6),
-                                                        gridspec_kw={'width_ratios': [1, 1]},
-                                                        subplot_kw={'projection': ccrs.SouthPolarStereo()})
-                        
-                        # Compute global ranges across all frames
-                        vmin_global = np.nanmin(var_first)
-                        vmax_global = np.nanmax(var_first)
-                        
-                        for frame_time in combined_frames[1:]:
-                            t_idx = np.where(combined_times == frame_time)[0][0]
-                            var_t, _, _ = get_section_data(
-                                combined_dataset, t_idx, section_var,
-                                section_longitude, section_lat_min, section_lat_max, 200)
-                            if var_t is not None:
-                                vmin_global = min(vmin_global, np.nanmin(var_t))
-                                vmax_global = max(vmax_global, np.nanmax(var_t))
-                        
-                        # Setup map
-                        ax1.set_extent([-180, 180, -90, plot_max_lat], crs=ccrs.PlateCarree())
-                        ax1.add_feature(cfeature.LAND, zorder=3, facecolor='lightgray')
-                        ax1.coastlines(resolution='10m', zorder=4, linewidth=0.8)
-                        ax1.plot([section_longitude]*len(lat_sec), lat_sec, 'k-', linewidth=2, transform=ccrs.PlateCarree())
-                        
-                        # Extract surface data for section_var from combined dataset
-                        surface_field = combined_dataset[section_var]
-                        if 's_rho' in surface_field.dims:
-                            surface_field = surface_field.isel(s_rho=-1)
-                        surface_data_0 = surface_field.isel(ocean_time=first_time_idx).values
-                        im1 = ax1.pcolormesh(lon_rho, lat_rho, surface_data_0, cmap=settings['cmap'],
-                                            vmin=settings['vmin'], vmax=settings['vmax'],
-                                            transform=ccrs.PlateCarree(), zorder=1)
-                        cbar1 = plt.colorbar(im1, ax=ax1, label=f'{settings["long_name"]}')
-                        title1 = ax1.set_title('')
-                        
-                        # Setup section
-                        ax2.remove()
-                        ax2 = fig.add_subplot(122)
-                        
-                        # Create 2D coordinate arrays - handle depth correctly
-                        if z_first.ndim == 2:
-                            depth_2d = z_first  # Already 2D
-                        else:
-                            depth_2d = np.tile(z_first[:, np.newaxis], (1, len(lat_sec)))
-                        
-                        lat_2d = np.tile(lat_sec[np.newaxis, :], (var_first.shape[0], 1))
-                        
-                        im2 = ax2.contourf(lat_2d, depth_2d, var_first, levels=20, cmap=section_cmap,
-                                          vmin=vmin_global, vmax=vmax_global)
-                        if section_max_depth is not None:
-                            ax2.set_ylim(-section_max_depth, 0)
-                        ax2.set_xlabel('Latitude (°N)')
-                        ax2.set_ylabel('Depth (m)')
-                        cbar2 = plt.colorbar(im2, ax=ax2, label=section_var.capitalize())
-                        fig_title = fig.suptitle(f'{combined_expt} - {combined_frames[0]:%Y-%m-%d %H:%M}')
-                        
-                        def animate_combined(frame_num):
-                            frame_time = combined_frames[frame_num]
-                            t_idx = np.where(combined_times == frame_time)[0][0]
-                            var_t, bathy_t, _ = get_section_data(
-                                combined_dataset, t_idx, section_var,
-                                section_longitude, section_lat_min, section_lat_max, 200)
-                            
-                            if var_t is not None:
-                                z_t = compute_depth_coordinates(var_t, bathy_t[0], bathy_t[1], combined_dataset)
-                                
-                                # Update map
-                                surface_field_t = combined_dataset[section_var]
-                                if 's_rho' in surface_field_t.dims:
-                                    surface_field_t = surface_field_t.isel(s_rho=-1)
-                                surf_t = surface_field_t.isel(ocean_time=t_idx).values
-                                im1.set_array(surf_t.ravel())
-                                title1.set_text(f'Surface {settings["long_name"]}')
-                                
-                                # Redraw section with colorbar
-                                ax2.clear()
-                                # Create 2D coordinate arrays - handle depth correctly
-                                if z_t.ndim == 2:
-                                    depth_2d_t = z_t  # Already 2D
-                                else:
-                                    depth_2d_t = np.tile(z_t[:, np.newaxis], (1, len(lat_sec)))
-                                
-                                lat_2d_t = np.tile(lat_sec[np.newaxis, :], (var_t.shape[0], 1))
-                                
-                                cf = ax2.contourf(lat_2d_t, depth_2d_t, var_t, levels=20, cmap=section_cmap,
-                                            vmin=vmin_global, vmax=vmax_global)
-                                if section_max_depth is not None:
-                                    ax2.set_ylim(-section_max_depth, 0)
-                                ax2.set_xlabel('Latitude (°N)')
-                                ax2.set_ylabel('Depth (m)')
-                                ax2.set_title(f'{section_var.capitalize()} Section - lon {section_longitude:g}°')
-                                # Update colorbar
-                                cbar2.mappable.set_array(var_t)
-                                
-                                fig_title.set_text(f'{combined_expt} - {frame_time:%Y-%m-%d %H:%M}')
-                            
-                            return [im1, title1, fig_title]
-                        
-                        anim = FuncAnimation(fig, animate_combined, frames=len(combined_frames),
-                                           interval=animation_interval, blit=False, repeat=True)
-                        
-                        print(f"Rendering animation frames ({len(combined_frames)} frames)...")
-                        out_dir = os.path.join(path_fig, combined_expt)
-                        os.makedirs(out_dir, exist_ok=True)
-                        depth_suffix_combined = f"_maxdepth{section_max_depth:g}" if section_max_depth is not None else "_fulldepth"
-                        fname = f"map_section_{section_var}_lon{section_longitude:g}{depth_suffix_combined}_{combined_expt}_{combined_frames[0]:%Y%m%d}_{combined_frames[-1]:%Y%m%d}.mp4"
-                        anim.save(os.path.join(out_dir, fname), writer=animation.FFMpegWriter(fps=animation_fps), dpi=100)
-                        plt.close(fig)
-                        print(f"Saved: {fname}")
+        combined_lon = combined_dataset.lon_rho.values
+        combined_lat = combined_dataset.lat_rho.values
+
+    def make_combined_figure(frame_times):
+        finite_min, finite_max = np.inf, -np.inf
+        for time in frame_times:
+            index = combined_model.index(time)
+            for values in (read_section(combined_expt, index)[0],
+                           get_surface_field(combined_dataset, index, section_var,
+                                             comparison_grid=False).values):
+                finite = values[np.isfinite(values)]
+                if finite.size:
+                    finite_min = min(finite_min, float(finite.min()))
+                    finite_max = max(finite_max, float(finite.max()))
+        if not np.isfinite(finite_min):
+            raise ValueError(f"No finite {section_var} data for the combined plot")
+        lower = combined_settings['vmin'] if combined_settings['vmin'] is not None else finite_min
+        upper = combined_settings['vmax'] if combined_settings['vmax'] is not None else finite_max
+        if lower == upper:
+            lower, upper = lower - 1e-12, upper + 1e-12
+        norm = Normalize(lower, upper)
+        fig = plt.figure(figsize=(16, 6), layout='constrained')
+        map_ax = fig.add_subplot(121, projection=ccrs.SouthPolarStereo())
+        section_ax = fig.add_subplot(122)
+        label = f"{combined_settings['long_name']} ({combined_settings['units']})"
+        fig.colorbar(ScalarMappable(norm=norm, cmap=section_cmap),
+                     ax=[map_ax, section_ax], label=label)
+
+        def draw(frame):
+            index = combined_model.index(frame_times[frame])
+            map_ax.clear()
+            map_ax.set_extent([-180, 180, -90, plot_max_lat], crs=ccrs.PlateCarree())
+            map_ax.add_feature(cfeature.LAND, zorder=3, facecolor='lightgray')
+            map_ax.coastlines(resolution='10m', zorder=4, linewidth=0.8)
+            surface = get_surface_field(combined_dataset, index, section_var,
+                                        comparison_grid=False).values
+            plot_field(map_ax, combined_lon, combined_lat, surface,
+                       section_cmap, lower, upper)
+            map_ax.plot(np.full(section_points, section_longitude), section_latitudes,
+                        'k-', transform=ccrs.PlateCarree(), zorder=5)
+            map_ax.set_title(f"Surface {combined_settings['long_name']}")
+            # The same interpolation and ROMS Vtransform as standalone sections.
+            plot_section_frame(fig, [section_ax], frame_times[frame], norm,
+                               experiments=[combined_expt])
+            fig.suptitle(f"{combined_expt}: {combined_model.label(index)}")
+
+        draw(0)
+        return fig, draw
+
+    if create_combined_map_section_snapshot:
+        frame_time = combined_model.times[combined_model.index(selected_date)]
+        combined_fig, _ = make_combined_figure([frame_time])
+        filename = os.path.join(combined_out_dir, f"{combined_name}_{frame_time:%Y%m%d_%H%M}.png")
+        combined_fig.savefig(filename, dpi=150, bbox_inches='tight')
+        plt.close(combined_fig)
+        print(f"Saved: {filename}")
+
+    if create_combined_map_section_animation:
+        combined_frames = common_frame_times(
+            {combined_expt: combined_model}, animation_start, animation_end, animation_time_delta)
+        combined_fig, draw_combined = make_combined_figure(combined_frames)
+        combined_anim = FuncAnimation(combined_fig, draw_combined, frames=len(combined_frames),
+                                      interval=animation_interval, blit=False)
+        filename = os.path.join(
+            combined_out_dir, f"{combined_name}_{combined_frames[0]:%Y%m%d}_"
+            f"{combined_frames[-1]:%Y%m%d}.mp4")
+        combined_anim.save(filename, writer=animation.FFMpegWriter(fps=animation_fps), dpi=100)
+        plt.close(combined_fig)
+        print(f"Saved: {filename}")
+
+for dataset in roms_datasets.values():
+    dataset.close()
