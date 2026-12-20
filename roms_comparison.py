@@ -10,6 +10,17 @@ GLORYS_VARIABLES = {
 }
 
 
+def comparison_statistic(difference, root_mean_square=False):
+    """Reduce shared finite differences to an unweighted mean or RMS deviation."""
+    values = np.asarray(difference)
+    values = values[np.isfinite(values)]
+    if not values.size:
+        raise ValueError("No shared finite values for comparison")
+    if root_mean_square:
+        return float(np.sqrt(np.mean(np.square(values))))
+    return float(np.mean(values))
+
+
 def prepare_glorys(dataset):
     """Keep CF decoding and masks; expose the same variable/time names as ROMS."""
     dataset = dataset.rename({
@@ -18,6 +29,17 @@ def prepare_glorys(dataset):
     if not np.all(np.diff(dataset.depth.values) > 0):
         raise ValueError("GLORYS depths must increase downwards")
     return dataset.sortby('latitude').sortby('longitude')
+
+
+def prepare_roms(dataset, name):
+    """Keep the last record for repeated ROMS timestamps, without reordering."""
+    times = pd.DatetimeIndex(dataset.ocean_time.values)
+    duplicates = times.duplicated(keep='last') & ~times.isna()
+    if duplicates.any():
+        print(f"{name}: Keeping the later record for {duplicates.sum()} "
+              "overlapping ROMS timestamp(s)", flush=True)
+        dataset = dataset.isel(ocean_time=~duplicates)
+    return dataset
 
 
 class ModelFrames:

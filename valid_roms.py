@@ -1,15 +1,28 @@
 ﻿"""Compare ROMS experiments and GLORYS using the settings below.
 
-Select GLORYS with runs=[12, 34] (indices are one-based). Any of the six output
+Select GLORYS with runs=[12, 34] (indices are one-based). Any of the output
 flags can be enabled, including multiple outputs in one run. Maps compare all
 selected runs; their difference is first minus second, on the ROMS grid.
-Map animations require two distinct experiments. Sections retain each model's
-vertical grid. Combined plots use only runs[1], for both their map and section.
+Map and section comparison animations require two distinct experiments.
+Sections retain each model's vertical grid; section animation differences use
+the first grid, with the second interpolated in depth without extrapolation.
+Animation time series use unweighted shared finite points (within the displayed
+depth range for sections). GLORYS comparisons show root mean square deviation;
+ROMS-only comparisons show mean difference. Difference fields remain signed.
+Combined plots use only runs[1], for both map and section.
+
+map_rmsd and section_rmsd plot each selected ROMS experiment against GLORYS,
+using each pair's full overlapping period, independently of animation settings.
+Map RMSD covers wet points south of plot_max_lat; section RMSD covers shared
+finite points on each ROMS grid within the displayed section depth. Both are
+unweighted spatial RMS deviations of the window-averaged fields. Output goes
+in the folder of the last selected run. BSOSE and WOA23 are not yet supported.
 
 With GLORYS, averaging_period=None means daily averages, not daily snapshots.
 Use '3D' or '5D' for longer means. All experiments use the same origin and
 complete [start, end) windows. ROMS means are arithmetic means of regularly
 spaced history records; GLORYS records already represent daily means.
+For repeated ROMS timestamps, the later record in the file is retained.
 animation_time_delta controls frame spacing, independently of averaging.
 ROMS-only comparisons retain native records unless averaging_period is set.
 
@@ -19,6 +32,10 @@ No conversion to Absolute Salinity is applied. BSOSE still needs a grid/variable
 adapter and verified interval bounds; the time reader accepts five-day means.
 Keep roms_comparison.py alongside this script when running on the cluster.
 """
+
+from time import perf_counter
+
+script_start_time = perf_counter()
 
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
@@ -35,7 +52,8 @@ import cartopy.feature as cfeature
 from matplotlib.animation import FuncAnimation
 from matplotlib import animation, rc
 from roms_comparison import (
-    ModelFrames, common_frame_times, glorys_section, interpolate_glorys, prepare_glorys,
+    ModelFrames, common_frame_times, comparison_statistic, glorys_section,
+    interpolate_glorys, prepare_glorys, prepare_roms,
 )
 import importlib
 import roms_expt_list
@@ -49,7 +67,7 @@ if loaded_expt_file != expected_expt_file:
 importlib.reload(roms_expt_list)
 
 plt.close('all')
-
+plt.ion()
 
 # figure or video goes in the folder of the last expt
 # select the expt based on roms_expt_list.py
@@ -60,10 +78,14 @@ print(f"Selected runs: {[(run, expts[run - 1]) for run in runs]}")
 runs = np.array(runs) - 1
 
 # Output settings
+map_rmsd = False # surface RMSD time series against GLORYS
 create_animation = True # maps animation
 create_snapshot = False
+
+section_rmsd = False # section RMSD time series against GLORYS
 create_section_animation = True # section animation
 create_section_snapshot = False
+
 create_combined_map_section_snapshot = False
 create_combined_map_section_animation = False
 
@@ -75,7 +97,7 @@ selected_date = '2018-08-29 00:00:00'
 # Fixed durations only, e.g. '1D', '3D', '5D'; not a frame-skipping setting.
 # Windows are [start, end), labelled by their start; selected_date selects its window.
 # Incomplete windows and missing shared windows are not plotted.
-averaging_period = None
+averaging_period = '1D'
 averaging_origin = '2018-01-01 00:00:00'
 # GLORYS daily timestamps identify the calendar day represented by each mean.
 # Shift them first if a different product labels means at the END of the interval.
@@ -266,9 +288,11 @@ def interp_to_rho(u_raw, v_raw):
     v = np.pad(v_int, ((1, 1), (0, 0)), mode='edge')
     return u, v
 
-if not any((create_animation, create_snapshot, create_section_animation, create_section_snapshot, 
+if not any((create_animation, create_snapshot, map_rmsd, create_section_animation,
+            create_section_snapshot, section_rmsd,
             create_combined_map_section_snapshot, create_combined_map_section_animation)):
     print("No output selected.")
+    print(f"Elapsed time: {(perf_counter() - script_start_time) / 60:.2f} minutes")
     exit()
 
 # load ROMS output for all experiments
@@ -281,10 +305,19 @@ roms_datasets = {}
 model_frames = {}
 dataset_names = {}
 selected_experiments = list(dict.fromkeys(expts[ex] for ex in runs))
+use_rms_deviation = bool({'GLORYS', 'BSOSE', 'WOA23'} & set(selected_experiments))
 if 'BSOSE' in selected_experiments:
     raise NotImplementedError(
         "BSOSE input needs a variable/grid adapter and time bounds before it can be compared. "
         "ModelFrames supports five-day means with a matching averaging_origin.")
+if 'WOA23' in selected_experiments:
+    raise NotImplementedError("WOA23 input is not yet supported")
+if map_rmsd or section_rmsd:
+    if 'GLORYS' not in selected_experiments:
+        raise ValueError("RMSD time series require GLORYS and at least one ROMS experiment")
+    rmsd_experiments = [expt for expt in selected_experiments if expt != 'GLORYS']
+    if not rmsd_experiments:
+        raise ValueError("RMSD time series require GLORYS and at least one ROMS experiment")
 if 'GLORYS' in selected_experiments:
     averaging_period = '1D' if averaging_period is None else averaging_period
     if pd.Timedelta(averaging_period) < pd.Timedelta('1D'):
@@ -314,6 +347,8 @@ for expt in selected_experiments:
         roms_data = roms_data.assign_coords(
             ocean_time=pd.DatetimeIndex(roms_data.ocean_time.values)
             + pd.Timedelta(glorys_time_shift))
+    else:
+        roms_data = prepare_roms(roms_data, expt)
     roms_datasets[expt] = roms_data
     dataset_names[id(roms_data)] = expt
     model_frames[expt] = ModelFrames(
@@ -322,9 +357,9 @@ for expt in selected_experiments:
     print(f"{expt}: Available frames: {model_frames[expt].times[0]} "
           f"to {model_frames[expt].times[-1]} ({time_description})")
     needed = set()
-    if create_snapshot or create_animation:
+    if create_snapshot or create_animation or map_rmsd:
         needed.add(plot_var)
-    if (create_section_snapshot or create_section_animation
+    if (create_section_snapshot or create_section_animation or section_rmsd
             or ((create_combined_map_section_snapshot or create_combined_map_section_animation)
                 and len(runs) >= 2 and expt == expts[runs[1]])):
         needed.add(section_var)
@@ -753,7 +788,7 @@ if create_animation:
             vmin_global = min(vmin_global, float(np.nanmin(values)))
             vmax_global = max(vmax_global, float(np.nanmax(values)))
     
-    # Compute time series of mean differences for all time steps
+    # Compute the spatial comparison statistic for all time steps.
     time_series_diff = []
     for t_idx in range(len(common_times)):
         # Get indices for this time in both datasets
@@ -764,7 +799,7 @@ if create_animation:
         data1 = get_surface_field(roms_datasets[expt_list_full[1]], idx1).values
         #diff = data1 - data0
         diff = data0 - data1
-        time_series_diff.append(np.nanmean(diff))
+        time_series_diff.append(comparison_statistic(diff, use_rms_deviation))
         diff_max_global = max(diff_max_global, float(np.nanmax(np.abs(diff))))
     
     time_series_diff = np.array(time_series_diff)
@@ -931,12 +966,15 @@ if create_animation:
         }
 
     # Time series: drawn once, only the dot is updated each frame
-    ax_ts.plot(common_times, time_series_diff, 'b-', linewidth=2, label='Mean Difference')
+    statistic_label = 'Root mean square deviation' if use_rms_deviation else 'Mean Difference'
+    ax_ts.plot(common_times, time_series_diff, 'b-', linewidth=2, label=statistic_label)
     ax_ts.axhline(y=0, color='k', linestyle='--', alpha=0.3)
     ts_dot, = ax_ts.plot([common_times[0]], [time_series_diff[0]], 'ro', ms=10, zorder=5,
                          label='Current Frame')
     ax_ts.set_xlabel('Time')
-    ax_ts.set_ylabel(f'Mean {settings["long_name"]} Difference ({settings["units"]})')
+    ax_ts.set_ylabel(
+        f'{statistic_label} ({settings["units"]})' if use_rms_deviation
+        else f'Mean {settings["long_name"]} Difference ({settings["units"]})')
     ax_ts.grid(True, alpha=0.3)
     ax_ts.legend(loc='upper left')
 
@@ -1043,7 +1081,54 @@ if create_animation:
     anim.save(figname, writer=FFwriter, dpi=150)
     print(f"Animation saved to: {figname}")
 
-if any((create_section_snapshot, create_section_animation,
+if map_rmsd or section_rmsd:
+    rmsd_out_dir = os.path.join(path_fig, expts[runs[-1]])
+    os.makedirs(rmsd_out_dir, exist_ok=True)
+
+    def rmsd_pair_times(expt):
+        return common_frame_times({expt: model_frames[expt],
+                                   'GLORYS': model_frames['GLORYS']})
+
+    def save_rmsd_plot(series, name, title, units):
+        fig, ax = plt.subplots(figsize=(12, 5), layout='constrained')
+        for index, (expt, (times, values)) in enumerate(series.items()):
+            color = plt.get_cmap('turbo_r')((index + 0.5) / len(series))
+            ax.plot(times, values, label=expt, color=color)
+        ax.set_xlabel('Time')
+        ax.set_ylabel(f"Root mean square deviation ({units})" if units
+                      else "Root mean square deviation")
+        ax.set_title(title)
+        ax.grid(alpha=0.3)
+        ax.legend()
+        filename = os.path.join(rmsd_out_dir, f"{name}_GLORYS_{time_description}.png")
+        fig.savefig(filename, dpi=300, bbox_inches='tight')
+        plt.close(fig)
+        print(f"Saved RMSD time series: {filename}")
+
+if map_rmsd:
+    print("Plotting map RMSD time series...", flush=True)
+    map_rmsd_series = {}
+    for expt in rmsd_experiments:
+        dataset = roms_datasets[expt]
+        grid = (dataset.lon_rho.values, dataset.lat_rho.values)
+        visible = (np.asarray(dataset.mask_rho.values) > 0) & (grid[1] <= plot_max_lat)
+        times = rmsd_pair_times(expt)
+        values = []
+        for time in times:
+            roms_field = get_surface_field(dataset, model_frames[expt].index(time),
+                                           comparison_grid=False).values
+            glorys_field = get_surface_field(
+                roms_datasets['GLORYS'], model_frames['GLORYS'].index(time),
+                comparison_grid=False)
+            reference_field = interpolate_glorys(glorys_field, *grid).values
+            values.append(comparison_statistic((roms_field - reference_field)[visible], True))
+        map_rmsd_series[expt] = (times, values)
+    save_rmsd_plot(map_rmsd_series, f"map_rmsd_{plot_var}",
+                   f"Surface {settings['long_name']} RMS deviation vs GLORYS "
+                   f"(latitude <= {plot_max_lat:g} degrees)",
+                   settings['units'])
+
+if any((create_section_snapshot, create_section_animation, section_rmsd,
         create_combined_map_section_snapshot, create_combined_map_section_animation)):
     if not roms_datasets:
         raise ValueError("Cannot create a cross-section: no experiments were loaded")
@@ -1060,8 +1145,10 @@ if any((create_section_snapshot, create_section_animation,
     section_projection = ccrs.SouthPolarStereo()
     section_target = section_projection.transform_points(
         ccrs.PlateCarree(), np.full(section_points, section_longitude), section_latitudes)
-    if create_section_snapshot or create_section_animation:
+    if create_section_snapshot or create_section_animation or section_rmsd:
         section_experiments = list(roms_datasets)
+        if create_section_animation and len(section_experiments) != 2:
+            raise ValueError("Section comparison animations require exactly two distinct experiments")
     else:
         if len(runs) < 2:
             raise ValueError("Combined map-section plots require two elements in runs")
@@ -1150,30 +1237,52 @@ if any((create_section_snapshot, create_section_animation,
             raise ValueError(f"Unsupported ROMS Vtransform: {transform}")
         return section_values, z
 
+    def draw_section(ax, values, depths, norm, cmap, title):
+        invalid = ~np.isfinite(values) | ~np.isfinite(depths)
+        if invalid.all():
+            raise ValueError(f"No finite {section_var} section values for {title}")
+        plot_depths = np.where(np.isfinite(depths), depths, 0.0)
+        ax.clear()
+        plot_latitudes = np.broadcast_to(section_latitudes, plot_depths.shape)
+        ax.contourf(plot_latitudes, plot_depths, np.ma.masked_where(invalid, values),
+                    levels=np.linspace(norm.vmin, norm.vmax, contourf_levels + 1),
+                    cmap=cmap, norm=norm, extend='both')
+        ax.set_xlim(section_lat_min, section_lat_max)
+        if section_max_depth is not None:
+            ax.set_ylim(-section_max_depth, 0)
+        ax.set_xlabel('Latitude (degrees north)')
+        ax.set_ylabel('Depth (m)')
+        ax.set_title(title)
+
+    def read_section_difference(frame_time, experiments=None):
+        first, second = section_experiments if experiments is None else experiments
+        values0, depths0 = read_section(first, model_frames[first].index(frame_time))
+        values1, depths1 = read_section(second, model_frames[second].index(frame_time))
+        interpolated = np.full(values0.shape, np.nan)
+        for column in range(section_points):
+            valid_depth = np.isfinite(depths1[:, column])
+            if not valid_depth.any():
+                continue
+            z = depths1[valid_depth, column]
+            values = values1[valid_depth, column]
+            order = np.argsort(z)
+            # Retain missing values to avoid interpolating across masked layers.
+            interpolated[:, column] = np.interp(
+                depths0[:, column], z[order], values[order], left=np.nan, right=np.nan)
+        difference = values0 - interpolated
+        difference[~np.isfinite(depths0)] = np.nan
+        return difference, depths0
+
     def plot_section_frame(fig, axes, frame_time, norm, experiments=None):
         experiments = section_experiments if experiments is None else experiments
         for ax, expt in zip(axes, experiments):
             time_index = model_frames[expt].index(frame_time)
             values, depths = read_section(expt, time_index)
-            invalid = ~np.isfinite(values) | ~np.isfinite(depths)
-            if invalid.all():
-                raise ValueError(f"No finite {section_var} section values for {expt} "
-                                 f"at {frame_time}")
-            plot_depths = np.where(np.isfinite(depths), depths, 0.0)
-            ax.clear()
-            plot_latitudes = np.broadcast_to(section_latitudes, plot_depths.shape)
-            ax.contourf(plot_latitudes, plot_depths, np.ma.masked_where(invalid, values),
-                        levels=np.linspace(norm.vmin, norm.vmax, contourf_levels + 1),
-                        cmap=section_cmap, norm=norm, extend='both')
-            ax.set_xlim(section_lat_min, section_lat_max)
-            if section_max_depth is not None:
-                ax.set_ylim(-section_max_depth, 0)
-            ax.set_xlabel('Latitude (degrees north)')
-            ax.set_ylabel('Depth (m)')
-            ax.set_title(f"{expt}\n{model_frames[expt].label(time_index)}")
+            draw_section(ax, values, depths, norm, section_cmap,
+                         f"{expt}\n{model_frames[expt].label(time_index)}")
         fig.suptitle(f"{section_var} cross-section at {section_longitude:g} degrees east")
 
-    def make_section_figure(frame_time, range_times=None):
+    def make_section_figure(frame_time, range_times=None, comparison=False):
         initial = [read_section(expt, model_frames[expt].index(frame_time))[0]
                    for expt in section_experiments]
         if range_times is not None and (section_vmin is None or section_vmax is None):
@@ -1191,15 +1300,22 @@ if any((create_section_snapshot, create_section_animation,
         if lower >= upper:
             raise ValueError(f"var_settings[{section_var!r}]['vmin'] must be less than 'vmax'")
         norm = Normalize(vmin=lower, vmax=upper)
-        fig, axes = plt.subplots(1, len(section_experiments), squeeze=False,
-                                 figsize=(7 * len(section_experiments), 6), layout='constrained')
-        axes = axes[0]
+        if comparison:
+            fig = plt.figure(figsize=(21, 9), layout='constrained')
+            grid = fig.add_gridspec(2, 3, height_ratios=[1, 0.35])
+            axes = [fig.add_subplot(grid[0, column]) for column in range(3)]
+            axes.append(fig.add_subplot(grid[1, :]))
+        else:
+            fig, axes = plt.subplots(1, len(section_experiments), squeeze=False,
+                                     figsize=(7 * len(section_experiments), 6), layout='constrained')
+            axes = axes[0]
         metadata = roms_datasets[section_experiments[0]][section_var].attrs
         label = section_settings.get('long_name', metadata.get('long_name', section_var))
         units = section_settings.get('units', metadata.get('units'))
         if units:
             label += f" ({units})"
-        fig.colorbar(ScalarMappable(norm=norm, cmap=section_cmap), ax=axes, label=label)
+        fig.colorbar(ScalarMappable(norm=norm, cmap=section_cmap),
+                     ax=list(axes[:len(section_experiments)]), label=label)
         plot_section_frame(fig, axes, frame_time, norm)
         return fig, axes, norm
 
@@ -1222,11 +1338,61 @@ if any((create_section_snapshot, create_section_animation,
     if create_section_animation:
         frames = common_frame_times(
             model_frames, animation_start, animation_end, animation_time_delta)
-        section_fig, section_axes, section_norm = make_section_figure(frames[0], frames[1:])
+        section_statistics = []
+        section_difference_max = 0.0
+        for frame_time in frames:
+            difference, depths = read_section_difference(frame_time)
+            visible = np.isfinite(difference) & np.isfinite(depths) & (depths <= 0)
+            if section_max_depth is not None:
+                visible &= depths >= -section_max_depth
+            if not visible.any():
+                raise ValueError(f"No shared finite {section_var} section values within "
+                                 f"the displayed depth range at {frame_time}")
+            section_statistics.append(comparison_statistic(difference[visible], use_rms_deviation))
+            section_difference_max = max(
+                section_difference_max, float(np.max(np.abs(difference[visible]))))
+        section_difference_max = max(section_difference_max, np.finfo(float).eps)
+        section_diff_norm = Normalize(
+            vmin=section_settings.get('dmin') if section_settings.get('dmin') is not None
+            else -section_difference_max,
+            vmax=section_settings.get('dmax') if section_settings.get('dmax') is not None
+            else section_difference_max)
+        if section_diff_norm.vmin >= section_diff_norm.vmax:
+            raise ValueError(f"var_settings[{section_var!r}]['dmin'] must be less than 'dmax'")
+        section_fig, section_axes, section_norm = make_section_figure(
+            frames[0], frames[1:], comparison=True)
+        section_units = section_settings.get(
+            'units', roms_datasets[section_experiments[0]][section_var].attrs.get('units'))
+        difference_label = f"Difference ({section_units})" if section_units else "Difference"
+        section_fig.colorbar(ScalarMappable(norm=section_diff_norm, cmap=cmocean.cm.balance),
+                             ax=section_axes[2], label=difference_label)
+        section_ts_ax = section_axes[3]
+        section_ts_ax.plot(frames, section_statistics, color='black')
+        section_ts_ax.axhline(0, color='gray', linestyle='--', linewidth=0.8)
+        section_time_marker = section_ts_ax.axvline(frames[0], color='red', linestyle='--')
+        section_statistic_marker, = section_ts_ax.plot(
+            [frames[0]], [section_statistics[0]], 'ro')
+        section_ts_ax.set_xlabel('Time')
+        section_statistic_label = ('Root mean square deviation' if use_rms_deviation
+                                   else 'Mean difference')
+        section_ts_ax.set_ylabel(
+            f"{section_statistic_label} ({section_units})" if section_units
+            else section_statistic_label)
+        section_ts_ax.set_title(
+            f"{section_statistic_label}: {section_experiments[0]} - {section_experiments[1]}")
+        section_ts_ax.grid(alpha=0.3)
 
         def animate_section(frame):
             plot_section_frame(section_fig, section_axes, frames[frame], section_norm)
+            difference, depths = read_section_difference(frames[frame])
+            draw_section(section_axes[2], difference, depths, section_diff_norm, cmocean.cm.balance,
+                         f"Difference: {section_experiments[0]} - {section_experiments[1]}\n"
+                         f"{section_statistic_label}: {section_statistics[frame]:.3g}"
+                         f"{' ' + section_units if section_units else ''}")
+            section_time_marker.set_xdata([frames[frame], frames[frame]])
+            section_statistic_marker.set_data([frames[frame]], [section_statistics[frame]])
 
+        animate_section(0)
         section_anim = FuncAnimation(section_fig, animate_section, frames=len(frames),
                                      interval=animation_interval, blit=False, repeat=True)
         section_path = os.path.join(
@@ -1235,6 +1401,27 @@ if any((create_section_snapshot, create_section_animation,
         section_anim.save(section_path, writer=animation.FFMpegWriter(fps=animation_fps), dpi=150)
         plt.close(section_fig)
         print(f"Cross-section animation saved to: {section_path}")
+
+    if section_rmsd:
+        print("Plotting section RMSD time series...", flush=True)
+        section_rmsd_series = {}
+        for expt in rmsd_experiments:
+            times = rmsd_pair_times(expt)
+            values = []
+            for time in times:
+                difference, depths = read_section_difference(time, (expt, 'GLORYS'))
+                visible = np.isfinite(depths) & (depths <= 0)
+                if section_max_depth is not None:
+                    visible &= depths >= -section_max_depth
+                values.append(comparison_statistic(difference[visible], True))
+            section_rmsd_series[expt] = (times, values)
+        section_units = section_settings.get(
+            'units', roms_datasets[rmsd_experiments[0]][section_var].attrs.get('units'))
+        save_rmsd_plot(
+            section_rmsd_series,
+            f"section_rmsd_{section_var}_lon{section_longitude:g}{depth_suffix}",
+            f"{section_var} section RMS deviation vs GLORYS "
+            f"({section_longitude:g} degrees east)", section_units)
 
 # Combined output keeps the second selected experiment, sharing the section reader.
 if create_combined_map_section_snapshot or create_combined_map_section_animation:
@@ -1324,3 +1511,7 @@ if create_combined_map_section_snapshot or create_combined_map_section_animation
 
 for dataset in roms_datasets.values():
     dataset.close()
+
+
+plt.close('all')
+print(f"Elapsed time: {(perf_counter() - script_start_time) / 60:.2f} minutes")

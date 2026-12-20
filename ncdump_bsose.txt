@@ -1,0 +1,38 @@
+netcdf BSOSE_I139_2013to2021_5dy_3m {
+dimensions:
+	longitude = 2160 ;
+	latitude = 675 ;
+	depth = 1 ;
+	time = 657 ;
+variables:
+	float longitude(longitude) ;
+		longitude:units = "degrees_east" ;
+		longitude:long_name = "Longitude" ;
+	float latitude(latitude) ;
+		latitude:units = "degrees_north" ;
+		latitude:long_name = "Latitude" ;
+	double depth(depth) ;
+		depth:units = "m" ;
+		depth:long_name = "Depth" ;
+	double time(time) ;
+		time:units = "hours since 1950-01-01 00:00:00" ;
+		time:long_name = "time" ;
+	double thetao(time, depth, latitude, longitude) ;
+		thetao:units = "degrees_C" ;
+		thetao:long_name = "Temperature" ;
+	double so(time, depth, latitude, longitude) ;
+		so:units = "1e-3" ;
+		so:long_name = "Salinity" ;
+	double sithick(time, latitude, longitude) ;
+		sithick:units = "m" ;
+		sithick:long_name = "Sea ice thickness" ;
+	double mlotst(time, latitude, longitude) ;
+		mlotst:units = "m" ;
+		mlotst:long_name = "Density ocean mixed layer thickness" ;
+	double siconc(time, latitude, longitude) ;
+		siconc:units = "1" ;
+		siconc:long_name = "Ice concentration" ;
+
+// global attributes:
+		:title = "BSOSE (http://sose.ucsd.edu/) prescribed ocean forcing for neXtSIM standalone, `bsose4nextsim.py`, R. Santana, 2022." ;
+}
